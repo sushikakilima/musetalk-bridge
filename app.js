@@ -37,6 +37,19 @@ const renameForm = document.getElementById("rename-form");
 const roomNameInput = document.getElementById("room-name-input");
 const notificationButton = document.getElementById("menu-notifications");
 const notificationLabel = document.getElementById("notification-label");
+const testConnectionBtn = document.getElementById("test-connection");
+const logoutBtn = document.getElementById("logout-btn");
+const installBanner = document.getElementById("install-banner");
+const updateBanner = document.getElementById("update-banner");
+const iosGuide = document.getElementById("ios-guide");
+const installMenuItem = document.getElementById("menu-install");
+const installMenuLabel = document.getElementById("install-menu-label");
+
+/* PWA: penolakan banner install disimpan 7 hari agar tidak mengganggu. */
+const INSTALL_DISMISS_KEY = "muse-talk-install-dismissed";
+const INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+let deferredInstallPrompt = null;
+let waitingServiceWorker = null;
 
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "💯", "🙏"];
 const ONLINE_WINDOW_MS = 10 * 60 * 1000;
@@ -139,11 +152,50 @@ function avatar(name, size, extraClass = "", singleInitial = false) {
 }
 
 function normalizeUrl(value) {
-  const url = new URL(value.trim());
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch (_) {
+    throw new Error("Alamat Supabase tidak valid. Contoh: https://proyek-kamu.supabase.co");
+  }
   if (url.protocol !== "https:") {
     throw new Error("Alamat Supabase harus memakai https.");
   }
   return url.origin;
+}
+
+function decodeJwtPayload(token) {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    let payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    while (payload.length % 4) payload += "=";
+    return JSON.parse(atob(payload));
+  } catch (_) {
+    return null;
+  }
+}
+
+/* Tolak service role key dan kunci yang terlalu pendek, sebelum apa pun
+   dikirim atau disimpan. Kunci anon baru Supabase diawali sb_publishable_,
+   kunci JWT lama diawali eyJ dengan role "anon". */
+function validateAnonKey(key) {
+  if (!key) throw new Error("Nama dan kunci anon wajib diisi.");
+  if (key.length < 20) {
+    throw new Error("Kunci anon terlalu pendek. Salin ulang kunci lengkap dari Project Settings > API.");
+  }
+  if (key.startsWith("sb_secret_")) {
+    throw new Error("Kunci ini terlihat seperti service role key. Jangan pakai service role di browser — pakai kunci anon dari Project Settings > API.");
+  }
+  if (key.startsWith("eyJ")) {
+    const payload = decodeJwtPayload(key);
+    if (payload && payload.role === "service_role") {
+      throw new Error("Kunci ini terlihat seperti service role key. Jangan pakai service role di browser — pakai kunci anon dari Project Settings > API.");
+    }
+    if (payload && payload.role && payload.role !== "anon") {
+      throw new Error("Kunci ini bukan kunci anon. Salin kunci anon dari Project Settings > API.");
+    }
+  }
 }
 
 function headers() {
@@ -962,6 +1014,7 @@ function showSetup() {
   chatSection.hidden = true;
   setupSection.hidden = false;
   if (refreshTimer) clearInterval(refreshTimer);
+  logoutBtn.hidden = !config;
   if (config) {
     nameInput.value = config.name;
     urlInput.value = config.url;
@@ -969,10 +1022,74 @@ function showSetup() {
   }
 }
 
+/* Cek Koneksi: mengetes URL + kunci tanpa menyimpan apa pun. */
+/* Header untuk Cek Koneksi: sama seperti headers(), tapi memakai kunci dari
+   input (config belum tersimpan). Bearer hanya untuk kunci JWT; kunci
+   publishable (sb_publishable_...) cukup apikey. */
+function probeHeaders(key) {
+  const result = { apikey: key };
+  if (/^eyJ[^.]+\.[^.]+\.[^.]+$/.test(key)) {
+    result.Authorization = `Bearer ${key}`;
+  }
+  return result;
+}
+
+async function testConnection() {
+  if (busy) return;
+  busy = true;
+  testConnectionBtn.disabled = true;
+  testConnectionBtn.textContent = "Mengecek...";
+  setError("");
+  setStatus("Mengecek koneksi...", 0);
+  try {
+    const url = normalizeUrl(urlInput.value);
+    const key = keyInput.value.trim();
+    validateAnonKey(key);
+    let response;
+    try {
+      response = await fetch(
+        `${url}/rest/v1/app_data?key=eq.${DOC_KEY}&select=key`,
+        {
+          headers: probeHeaders(key),
+          cache: "no-store"
+        }
+      );
+    } catch (_) {
+      throw new Error("Tidak ada internet atau alamat tidak bisa dijangkau. Periksa URL dan koneksi kamu.");
+    }
+    if (!response.ok) throw new Error(await readError(response));
+    setStatus("Koneksi berhasil. URL dan kunci anon valid.");
+  } catch (error) {
+    setStatus("");
+    setError(error.message);
+  } finally {
+    busy = false;
+    testConnectionBtn.disabled = false;
+    testConnectionBtn.textContent = "Cek Koneksi";
+  }
+}
+
+testConnectionBtn.addEventListener("click", testConnection);
+
+/* Keluar: hapus pengaturan koneksi dari browser ini. */
+logoutBtn.addEventListener("click", () => {
+  localStorage.removeItem(STORAGE_KEY);
+  config = null;
+  nameInput.value = "";
+  urlInput.value = "";
+  keyInput.value = "";
+  logoutBtn.hidden = true;
+  showSetup();
+  setStatus("Kamu sudah keluar. Pengaturan koneksi dihapus dari browser ini.");
+});
+
 setupForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
   busy = true;
+  const submitBtn = setupForm.querySelector(".login-submit");
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Menghubungkan...";
   setError("");
   setStatus("Menghubungkan ke Supabase kamu...", 0);
 
@@ -982,7 +1099,8 @@ setupForm.addEventListener("submit", async (event) => {
       url: normalizeUrl(urlInput.value),
       key: keyInput.value.trim()
     };
-    if (!config.name || !config.key) throw new Error("Nama dan kunci anon wajib diisi.");
+    if (!config.name) throw new Error("Nama dan kunci anon wajib diisi.");
+    validateAnonKey(config.key);
     knownMessageKeys = null;
     unreadAfterId = null;
     unreadBoundaryReady = false;
@@ -996,6 +1114,8 @@ setupForm.addEventListener("submit", async (event) => {
     setError(error.message);
   } finally {
     busy = false;
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Simpan dan Hubungkan";
   }
 });
 
@@ -1190,6 +1310,132 @@ document.addEventListener("visibilitychange", () => {
     maybeTouchLastSeen(currentDoc);
   }
 });
+
+/* ---- PWA: service worker, banner install, panduan iOS ---- */
+function isStandalone() {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIOS() {
+  return (
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+function installDismissedRecently() {
+  const at = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
+  return Boolean(at) && Date.now() - at < INSTALL_SNOOZE_MS;
+}
+
+function updateInstallMenu() {
+  if (!installMenuItem) return;
+  if (isStandalone()) {
+    installMenuLabel.textContent = "Sudah Terinstall";
+    installMenuItem.disabled = true;
+  }
+}
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker
+    .register("sw.js")
+    .then((registration) => {
+      registration.addEventListener("updatefound", () => {
+        const worker = registration.installing;
+        if (!worker) return;
+        worker.addEventListener("statechange", () => {
+          if (worker.state === "installed" && navigator.serviceWorker.controller) {
+            waitingServiceWorker = worker;
+            updateBanner.hidden = false;
+          }
+        });
+      });
+    })
+    .catch(() => {
+      /* Tanpa service worker aplikasi tetap jalan saat online. */
+    });
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!reloaded) {
+      reloaded = true;
+      window.location.reload();
+    }
+  });
+}
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  if (!isStandalone() && !installDismissedRecently()) {
+    installBanner.hidden = false;
+  }
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  installBanner.hidden = true;
+  updateInstallMenu();
+});
+
+document.getElementById("install-accept").addEventListener("click", async () => {
+  installBanner.hidden = true;
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice.catch(() => null);
+  deferredInstallPrompt = null;
+});
+
+document.getElementById("install-dismiss").addEventListener("click", () => {
+  localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now()));
+  installBanner.hidden = true;
+});
+
+document.getElementById("update-reload").addEventListener("click", () => {
+  if (waitingServiceWorker) {
+    waitingServiceWorker.postMessage({ type: "SKIP_WAITING" });
+  } else {
+    window.location.reload();
+  }
+});
+
+document.getElementById("update-dismiss").addEventListener("click", () => {
+  updateBanner.hidden = true;
+});
+
+document.getElementById("ios-guide-close").addEventListener("click", () => {
+  iosGuide.hidden = true;
+  sessionStorage.setItem("muse-talk-ios-guide", "seen");
+});
+
+installMenuItem.addEventListener("click", async () => {
+  topbarMenu.hidden = true;
+  topbarMore.setAttribute("aria-expanded", "false");
+  if (isStandalone()) {
+    setStatus("Muse Talk sudah terinstall.");
+    return;
+  }
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice.catch(() => null);
+    deferredInstallPrompt = null;
+    return;
+  }
+  if (isIOS()) {
+    iosGuide.hidden = false;
+    return;
+  }
+  setError("Install belum tersedia di browser ini. Coba Chrome atau Edge di Android atau desktop.");
+});
+
+registerServiceWorker();
+updateInstallMenu();
+if (isIOS() && !isStandalone() && sessionStorage.getItem("muse-talk-ios-guide") !== "seen") {
+  iosGuide.hidden = false;
+}
 
 updateNotificationButton();
 applyTheme(localStorage.getItem(THEME_KEY) || "dark");

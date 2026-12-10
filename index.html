@@ -4,6 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#04050a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Muse Talk">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <title>Muse Talk Bridge</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -52,6 +58,12 @@
       </div>
 
       <button class="login-submit" type="submit">Simpan dan Hubungkan</button>
+
+      <div class="form-actions">
+        <button id="test-connection" class="btn-secondary" type="button">Cek Koneksi</button>
+        <button id="logout-btn" class="btn-secondary" type="button" hidden>Keluar</button>
+      </div>
+      <p class="login-hint form-note">Cek Koneksi hanya mengetes tanpa menyimpan. Keluar menghapus pengaturan koneksi dari browser ini.</p>
     </form>
   </main>
 
@@ -131,6 +143,10 @@
               <button id="menu-notifications" class="topbar-more-item" type="button" role="menuitem" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .738-1.674C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
                 <span id="notification-label">Aktifkan Notifikasi</span>
+              </button>
+              <button id="menu-install" class="topbar-more-item" type="button" role="menuitem">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span id="install-menu-label">Install Aplikasi</span>
               </button>
               <button id="menu-settings" class="topbar-more-item" type="button" role="menuitem">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
@@ -213,6 +229,43 @@
       <button class="toast-close" type="button" aria-label="Tutup notifikasi">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
+    </div>
+  </div>
+
+  <div id="install-banner" class="install-banner" hidden>
+    <img class="install-banner-icon" src="icons/icon-192.png" alt="" width="48" height="48">
+    <p class="install-banner-text">Install Muse Talk agar bisa dibuka seperti aplikasi</p>
+    <div class="install-banner-actions">
+      <button id="install-accept" class="install-banner-install" type="button">Install</button>
+      <button id="install-dismiss" class="install-banner-later" type="button">Nanti</button>
+    </div>
+  </div>
+
+  <div id="update-banner" class="install-banner" hidden>
+    <img class="install-banner-icon" src="icons/icon-192.png" alt="" width="48" height="48">
+    <p class="install-banner-text">Versi baru Muse Talk tersedia.</p>
+    <div class="install-banner-actions">
+      <button id="update-reload" class="install-banner-install" type="button">Muat Ulang</button>
+      <button id="update-dismiss" class="install-banner-later" type="button">Nanti</button>
+    </div>
+  </div>
+
+  <div id="ios-guide" class="modal-backdrop" hidden>
+    <div class="login-card ios-guide-card" role="dialog" aria-labelledby="ios-guide-title">
+      <div class="login-brand">
+        <span class="brand-logo" aria-hidden="true">m</span>
+        <div>
+          <h2 id="ios-guide-title">Install di iPhone</h2>
+          <p>Safari tidak memberi tombol install otomatis, ikuti 3 langkah ini.</p>
+        </div>
+      </div>
+      <ol class="ios-steps">
+        <li><strong>Tap tombol Share</strong> (kotak dengan panah ke atas) di bawah Safari.</li>
+        <li>Pilih <strong>Add to Home Screen</strong>.</li>
+        <li>Tap <strong>Add</strong> di kanan atas.</li>
+      </ol>
+      <p class="login-hint">Setelah itu Muse Talk terbuka fullscreen dari home screen, tanpa address bar.</p>
+      <button id="ios-guide-close" class="login-submit" type="button">Mengerti</button>
     </div>
   </div>
 

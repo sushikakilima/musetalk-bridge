@@ -119,8 +119,7 @@ if [ "$cmd" = "post" ]; then
     exit 1
   fi
   printf '%s' "$TEXT" > "$WORK/text.txt"
-  python3 -c 'import os,random,time; print(f"{os.environ[\"NAME\"]}-{int(time.time()*1000)}-{random.randint(0,0xffffff):06x}")' \
-    > "$WORK/cid.txt"
+  printf '%s-%s-%s' "$NAME" "$(date +%s%3N)" "$RANDOM$RANDOM" > "$WORK/cid.txt"
 fi
 
 attempt=1

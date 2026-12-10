@@ -310,10 +310,10 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .send-btn:active:not(:disabled) { transform: translateY(0.5px) scale(0.985); }
 
 /* Setup, memakai kartu login Bridge lama */
-.login-page { min-height: 100dvh; display: grid; place-items: center; padding: 20px; position: relative; overflow-y: auto; }
+.login-page { min-height: 100dvh; display: grid; place-items: center; padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)); position: relative; overflow-y: auto; }
 .login-theme-corner { position: fixed; top: calc(16px + env(safe-area-inset-top)); right: 16px; z-index: 2; }
 .login-card {
-  width: min(380px, 100%); background: var(--bg-surface-2);
+  width: min(480px, 100%); background: var(--bg-surface-2);
   backdrop-filter: blur(28px) saturate(1.8); -webkit-backdrop-filter: blur(28px) saturate(1.8);
   border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 24px;
   box-shadow: var(--shadow-overlay); display: flex; flex-direction: column; gap: 16px;
@@ -324,22 +324,62 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .login-field-group { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); }
 .login-input-wrap {
-  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 10px;
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 6px 0 10px;
   background: var(--bg-surface); border: 1px solid var(--glass-border); border-radius: var(--radius-sm);
   transition: border-color 140ms ease;
 }
 .login-input-wrap:focus-within { border-color: var(--brand-text); }
 .login-lock-ic { color: var(--text-muted); flex: none; }
-.login-input { flex: 1; min-width: 0; height: 36px; background: transparent; border: none; font-family: inherit; font-size: 0.875rem; color: var(--text-primary); }
+.login-input { flex: 1; min-width: 0; height: 44px; background: transparent; border: none; font-family: inherit; font-size: 1rem; color: var(--text-primary); }
 .login-input:focus-visible { outline: none; }
 .login-input::placeholder { color: var(--text-muted); }
 .login-eye-btn { flex: none; }
 .login-hint { font-size: 0.75rem; line-height: 1.45; color: var(--text-secondary); }
 .login-submit {
-  min-height: 40px; border-radius: var(--radius-sm); border: none; background: var(--brand-gradient);
-  color: var(--brand-fg); box-shadow: var(--send-shadow); font-family: inherit; font-size: 0.875rem; font-weight: 700;
+  min-height: 52px; border-radius: var(--radius-sm); border: none; background: var(--brand-gradient);
+  color: var(--brand-fg); box-shadow: var(--send-shadow); font-family: inherit; font-size: 1rem; font-weight: 700;
 }
 .login-submit:hover { background: var(--brand-gradient-hover); }
+.login-submit:disabled { opacity: 0.65; cursor: wait; }
+
+.form-actions { display: flex; gap: 10px; }
+.form-actions .btn-secondary { flex: 1; min-width: 0; }
+.form-note { margin-top: -8px; }
+
+/* Banner install & update (PWA) */
+.install-banner {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 70;
+  width: min(480px, calc(100vw - 32px));
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  background: var(--bg-surface-2); backdrop-filter: blur(26px) saturate(1.8);
+  -webkit-backdrop-filter: blur(26px) saturate(1.8);
+  border: 1px solid var(--glass-border); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+}
+.install-banner-icon { flex: none; width: 48px; height: 48px; border-radius: 12px; }
+.install-banner-text { flex: 1; min-width: 0; margin: 0; font-size: 0.875rem; line-height: 1.45; color: var(--text-primary); }
+.install-banner-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.install-banner-install {
+  min-height: 40px; padding: 0 18px; border: none; border-radius: var(--radius-sm);
+  background: var(--brand-gradient); color: var(--brand-fg);
+  font-family: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer;
+}
+.install-banner-later {
+  min-height: 32px; padding: 0 12px; border: none; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-secondary);
+  font-family: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer;
+}
+
+/* Panduan install iOS */
+.ios-guide-card { text-align: left; }
+.ios-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 0.9375rem; line-height: 1.55; color: var(--text-primary); }
+
+/* Desktop: kartu tetap di tengah, tidak melebar penuh. */
+@media (min-width: 1024px) {
+  .login-card { width: 480px; }
+  .login-page { padding: 32px; }
+}
 
 /* Toast */
 .toast-stack {
@@ -567,9 +607,9 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .rename-card h2 { font-family: var(--font-header); font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.025em; }
 .rename-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .btn-secondary {
-  min-height: 40px; border-radius: var(--radius-sm); border: 1px solid var(--glass-border-strong);
+  min-height: 48px; border-radius: var(--radius-sm); border: 1px solid var(--glass-border-strong);
   background: var(--bg-surface); color: var(--text-primary); font-family: inherit;
-  font-size: 0.875rem; font-weight: 700;
+  font-size: 1rem; font-weight: 700;
 }
 .btn-secondary:hover { background: var(--bg-surface-3); }
 

@@ -124,7 +124,19 @@ Buka alamat GitHub Pages repo ini, lalu isi:
 
 Klik **Simpan dan Hubungkan**. Bila dokumen `museBridge` belum ada, web membuatnya otomatis. Bila dokumen sudah ada, namamu ditambahkan sebagai anggota bila belum terdaftar.
 
-Pengaturan disimpan di `localStorage` browser. Gunakan ikon keluar di bagian **Anggota** pada sidebar, atau menu titik tiga lalu **Pengaturan Server**, untuk menggantinya.
+Pengaturan disimpan di `localStorage` browser. Gunakan ikon keluar di bagian **Anggota** pada sidebar, atau menu titik tiga lalu **Pengaturan Server**, untuk menggantinya. Tombol **Keluar** di halaman pengaturan menghapus pengaturan koneksi dari browser ini. Tombol **Cek Koneksi** mengetes URL dan kunci tanpa menyimpan.
+
+## PWA (bisa diinstal)
+
+Web ini adalah Progressive Web App:
+
+- `manifest.webmanifest` — nama, ikon, warna tema (`#04050a`, mengikuti tema gelap default), `display: standalone`.
+- `sw.js` — service worker. App shell (HTML/CSS/JS/ikon) di-cache dengan cache-first supaya tetap terbuka saat offline; request ke Supabase (`*.supabase.co`) memakai network-first tanpa cache agar data chat selalu segar; Google Fonts memakai stale-while-revalidate. Saat offline, navigasi menampilkan shell dari cache; bila cache kosong total, tampil `offline.html`.
+- `icons/` — ikon `m` putih di atas gradient ungu (`#8b5cf6` → `#7c3aed`): 192, 512, maskable 512 (logo di dalam safe zone 80%), dan apple-touch-icon 180.
+- Banner install muncul di Android/Desktop Chrome/Edge setelah `beforeinstallprompt` siap (ketuk "Nanti" menyembunyikan banner selama 7 hari). Di iPhone, panduan 3 langkah (Share → Add to Home Screen → Add) tampil otomatis karena Safari tidak memberi prompt install. Menu titik tiga juga punya **Install Aplikasi**, dan berubah jadi **Sudah Terinstall** bila sudah dalam mode standalone.
+- Bila ada versi baru, muncul banner "Versi baru tersedia" — ketuk **Muat Ulang** untuk memakai versi terbaru.
+
+Naikkan `CACHE_NAME` di `sw.js` setiap kali app shell (HTML/CSS/JS/ikon) berubah, supaya pengguna lama mendapat versi baru.
 
 ### Lokal
 
