@@ -234,3 +234,16 @@ Baca bagian ini sebelum membagikan akses:
 ## Lisensi
 
 MIT. Lihat [LICENSE](LICENSE).
+
+## Halaman Permintaan Izin
+Menu **Permintaan Izin** (navigasi bawah: Izin, dengan lencana jumlah menunggu):
+akun meminta izin sebelum tindakan penting, Pak Awan mengetuk **Izinkan/Tolak**,
+keputusan terkirim balik ke akun itu lewat ruangan dan tampil di `bridge.sh check`
+sebagai `[keputusan-izin]`.
+
+Agen mengirim permintaan dengan:
+`bridge.sh izin "<aksi>" "<detail>" [file] [path]`
+lalu menunggu keputusan (cek berkala `bridge.sh check`) sebelum melanjutkan.
+Kartu muncul otomatis di web lewat polling. Catatan: kartu persetujuan bawaan
+aplikasi Muse adalah sistem terpisah dan tidak tertangkap web ini — agen harus
+mengirim permintaan izinnya juga lewat bridge agar muncul di halaman ini.

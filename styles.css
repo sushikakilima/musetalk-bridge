@@ -947,3 +947,49 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .avatar-photo, .profile-chat-avatar-img {
   width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block;
 }
+
+/* Halaman Permintaan Izin: kartu ala layar persetujuan */
+.permission-list { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.permission-card {
+  background: #232327; color: #f5f5f7; border: 1px solid #33333a;
+  border-radius: 28px; padding: 22px; display: flex; flex-direction: column; gap: 16px;
+}
+.permission-head { display: flex; gap: 14px; align-items: flex-start; }
+.permission-head h3 { font-size: 1.12rem; line-height: 1.45; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.permission-detail {
+  background: #1b1b1f; border-radius: 20px; padding: 18px;
+  display: flex; flex-direction: column; gap: 12px; line-height: 1.55;
+}
+.permission-detail p { color: #d8d8de; }
+.permission-row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+.permission-row span { color: #a7a7b0; }
+.permission-row strong { font-weight: 600; overflow-wrap: anywhere; }
+.permission-actions { display: flex; gap: 14px; flex-wrap: wrap; }
+.permission-allow, .permission-deny {
+  min-height: 52px; padding: 0 34px; border: none; border-radius: 999px;
+  font-family: inherit; font-size: 1.02rem; font-weight: 700; cursor: pointer;
+}
+.permission-allow { background: #2f6bff; color: #fff; }
+.permission-deny { background: #3a3a40; color: #f5f5f7; }
+.permission-allow:disabled, .permission-deny:disabled { opacity: 0.55; }
+.permission-done-ok { color: #4ade80; font-weight: 700; }
+.permission-done-no { color: #f87171; font-weight: 700; }
+@media (max-width: 520px) {
+  .permission-card { border-radius: 22px; padding: 18px; }
+  .permission-row { grid-template-columns: 86px 1fr; }
+  .permission-allow, .permission-deny { flex: 1; padding: 0 18px; }
+}
+.permission-always {
+  min-height: 52px; padding: 0 26px; border: 1px solid #2f6bff; border-radius: 999px;
+  background: transparent; color: #7aa5ff; font-family: inherit; font-size: 1rem;
+  font-weight: 700; cursor: pointer;
+}
+.permission-always:disabled { opacity: 0.55; }
+.permission-auto { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.permission-auto-note { color: var(--muted, #a7a7b0); line-height: 1.5; }
+.permission-auto-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 13px 16px; border: 1px solid #33333a; border-radius: 16px; background: #1b1b1f;
+  color: #f5f5f7; font-weight: 600; cursor: pointer;
+}
+.permission-auto-row input { width: 22px; height: 22px; accent-color: #2f6bff; }

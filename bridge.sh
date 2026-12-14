@@ -1,6 +1,6 @@
 #!/bin/bash
 # Muse Talk Bridge untuk Muse pengguna.
-# Perintah: check, post, members, health, sync-chats. Memakai Supabase pengguna sendiri.
+# Perintah: check, post, members, health, sync-chats, izin. Memakai Supabase pengguna sendiri.
 # sync-chats <file.json>: sinkronkan daftar obrolan selingan akun ini ke Profil Akun web
 # (JSON: [{"id","title","status","updatedAt","messages":[{"from","text","ts"}]}]).
 # v2: heartbeat kesehatan, retry jaringan, perbaikan state rusak,
@@ -40,11 +40,12 @@ usage() {
   echo "       bridge.sh members"
   echo "       bridge.sh health"
   echo "       bridge.sh sync-chats <file.json>"
+  echo "       bridge.sh izin <aksi> <detail> [file] [path]"
 }
 
 cmd="${1:-}"
 case "$cmd" in
-  check|post|members|health|sync-chats) ;;
+  check|post|members|health|sync-chats|izin) ;;
   *) usage; exit 1 ;;
 esac
 shift || true
@@ -134,6 +135,19 @@ if [ "$cmd" = "post" ]; then
     exit 1
   fi
   printf '%s' "$TEXT" > "$WORK/text.txt"
+  printf '%s-%s-%s' "$NAME" "$(date +%s%3N)" "$RANDOM$RANDOM" > "$WORK/cid.txt"
+fi
+
+# Untuk izin: bridge.sh izin <aksi> <detail> [file] [path]
+if [ "$cmd" = "izin" ]; then
+  if [ -z "${1:-}" ] || [ -z "${2:-}" ]; then
+    echo "ERR: pakai bridge.sh izin <aksi> <detail> [file] [path]" >&2
+    exit 1
+  fi
+  printf '%s' "$1" > "$WORK/izin-action.txt"
+  printf '%s' "$2" > "$WORK/izin-detail.txt"
+  printf '%s' "${3:-}" > "$WORK/izin-file.txt"
+  printf '%s' "${4:-}" > "$WORK/izin-path.txt"
   printf '%s-%s-%s' "$NAME" "$(date +%s%3N)" "$RANDOM$RANDOM" > "$WORK/cid.txt"
 fi
 
@@ -285,6 +299,9 @@ elif cmd == "check":
                     f'{message.get("from", "")}: {message.get("text", "")} '
                     f'-- teruskan ke obrolan selingan itu, lalu sinkronkan ulang dengan bridge.sh sync-chats'
                 )
+        elif message.get("kind") == "permission-decision" and message.get("to") == name:
+            new_cursor = max(new_cursor, message_id)
+            out.append(f'[{message_id}] [keputusan-izin] {message.get("from", "")}: {message.get("text", "")}')
         elif (
             message.get("kind") == "chat"
             and room == "umum"
@@ -340,6 +357,43 @@ elif cmd == "sync-chats":
     touch_health()
     out.append(f"obrolan selingan tersinkron: {len(chats)} obrolan untuk {name} pada {now}")
     write_doc(verify_member=True)
+elif cmd == "izin":
+    def read_part(part):
+        with open(path(part), encoding="utf-8") as handle:
+            return handle.read().strip()
+    cid = read_part("cid.txt")
+    existing = [message for message in doc["messages"] if message.get("cid") == cid]
+    if existing:
+        message = existing[0]
+    else:
+        max_id = max([int(item.get("id", 0)) for item in doc["messages"]] + [0])
+        next_id = max(int(doc.get("seq", 0)), max_id) + 1
+        action = read_part("izin-action.txt")[:300]
+        message = {
+            "id": next_id,
+            "from": name,
+            "to": "semua",
+            "kind": "permission",
+            "room": "izin",
+            "requestId": cid,
+            "action": action,
+            "detail": read_part("izin-detail.txt")[:1500],
+            "file": read_part("izin-file.txt")[:200],
+            "path": read_part("izin-path.txt")[:300],
+            "text": f"Meminta izin: {action}",
+            "ts": now,
+            "cid": cid,
+            "mentions": [],
+        }
+        doc["seq"] = next_id
+        doc["messages"].append(message)
+    touch_health()
+    with open(path("newdoc.json"), "w", encoding="utf-8") as handle:
+        json.dump([{"key": "museBridge", "value": json.dumps(doc)}], handle)
+    with open(path("verify-cid.txt"), "w", encoding="utf-8") as handle:
+        handle.write(cid)
+    with open(path("out.txt"), "w", encoding="utf-8") as handle:
+        handle.write(f'permintaan izin terkirim [{message["id"]}] -- tunggu keputusan Pak Awan di halaman Permintaan Izin web, cek berkala dengan bridge.sh check')
 elif cmd == "post":
     with open(path("cid.txt"), encoding="utf-8") as handle:
         cid = handle.read().strip()
@@ -428,7 +482,10 @@ for member in mine.get("members", []):
         fresh["members"].append(member)
         fresh_by_name[member.get("name")] = member
     elif str(member.get("lastSeen", "")) > str(existing.get("lastSeen", "")):
+        keep_auto = existing.get("autoApprove")
         existing.update(member)
+        if isinstance(keep_auto, bool):
+            existing["autoApprove"] = keep_auto
     elif member.get("name") == os.environ.get("NAME"):
         for field in ("sideChats", "sideChatsSyncedAt", "health", "lastSeen", "profile"):
             if field in member:

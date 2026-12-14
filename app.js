@@ -1427,6 +1427,7 @@ function switchView(view) {
   document.getElementById("view-accounts").hidden = view !== "accounts";
   document.getElementById("view-profiles").hidden = view !== "profiles";
   document.getElementById("view-health").hidden = view !== "health";
+  document.getElementById("view-permissions").hidden = view !== "permissions";
   for (const button of document.querySelectorAll(".view-nav")) {
     const active = button.dataset.view === view;
     button.classList.toggle("active", active);
@@ -2249,7 +2250,224 @@ function renderConnectionState() {
   }
 }
 
+
+/* ---- Halaman Permintaan Izin: kartu Izinkan/Tolak ala aplikasi ---- */
+function permissionRequests() {
+  const all = currentDoc && Array.isArray(currentDoc.messages) ? currentDoc.messages : [];
+  const decisions = {};
+  for (const message of all) {
+    if (message && message.kind === "permission-decision" && message.requestId) {
+      decisions[String(message.requestId)] = message;
+    }
+  }
+  return all
+    .filter((message) => message && message.kind === "permission" && message.requestId)
+    .map((message) => {
+      const decision = decisions[String(message.requestId)];
+      return {
+        id: String(message.requestId).slice(0, 80),
+        from: String(message.from || "").slice(0, 60),
+        action: String(message.action || message.text || "").slice(0, 300),
+        detail: String(message.detail || "").slice(0, 1500),
+        file: String(message.file || "").slice(0, 200),
+        path: String(message.path || "").slice(0, 300),
+        ts: message.ts || "",
+        status: decision ? String(decision.decision || "") : "pending",
+        decidedBy: decision ? String(decision.from || "") : "",
+        decidedAt: decision ? decision.ts || "" : ""
+      };
+    })
+    .sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1)
+      || (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0))
+    .slice(0, 50);
+}
+function renderPermissions() {
+  const list = document.getElementById("permission-list");
+  if (!list) return;
+  const requests = permissionRequests();
+  const pending = requests.filter((item) => item.status === "pending").length;
+  for (const id of ["nav-permissions-badge", "bottom-permissions-badge"]) {
+    const badge = document.getElementById(id);
+    if (badge) { badge.hidden = pending === 0; badge.textContent = String(pending); }
+  }
+  const summary = document.getElementById("permission-summary");
+  if (summary) {
+    summary.replaceChildren();
+    const chip = document.createElement("span");
+    chip.className = pending ? "status-pill status-slow" : "status-pill status-ok";
+    chip.textContent = pending ? `${pending} menunggu persetujuan` : "Tidak ada yang menunggu";
+    summary.append(chip);
+  }
+  document.getElementById("permission-empty").hidden = requests.length > 0;
+  renderAutoApprovePanel();
+  maybeAutoApprovePermissions(requests);
+  list.replaceChildren();
+  for (const request of requests) {
+    const card = document.createElement("article");
+    card.className = "permission-card";
+    const head = document.createElement("div");
+    head.className = "permission-head";
+    head.append(avatar(request.from, 44));
+    const question = document.createElement("h3");
+    question.textContent = `Izinkan ${request.from} untuk ${request.action}?`;
+    head.append(question);
+    card.append(head);
+    const box = document.createElement("div");
+    box.className = "permission-detail";
+    if (request.detail) {
+      const detail = document.createElement("p");
+      detail.textContent = request.detail;
+      box.append(detail);
+    }
+    const rows = [["Action", request.action], ["File", request.file], ["Path", request.path],
+      ["Diminta", request.ts ? formatTime(request.ts) : ""]];
+    for (const [label, value] of rows) {
+      if (!value) continue;
+      const row = document.createElement("div");
+      row.className = "permission-row";
+      const key = document.createElement("span"); key.textContent = label;
+      const val = document.createElement("strong"); val.textContent = value;
+      row.append(key, val);
+      box.append(row);
+    }
+    card.append(box);
+    if (request.status === "pending") {
+      const actions = document.createElement("div");
+      actions.className = "permission-actions";
+      const allow = document.createElement("button");
+      allow.type = "button"; allow.className = "permission-allow"; allow.textContent = "Izinkan";
+      const deny = document.createElement("button");
+      deny.type = "button"; deny.className = "permission-deny"; deny.textContent = "Tolak";
+      allow.addEventListener("click", () => decidePermission(request, "approved", allow, deny));
+      deny.addEventListener("click", () => decidePermission(request, "rejected", allow, deny));
+      actions.append(allow, deny);
+      if (!autoApproveFor(request.from)) {
+        const always = document.createElement("button");
+        always.type = "button"; always.className = "permission-always";
+        always.textContent = `Selalu Izinkan ${request.from}`;
+        always.addEventListener("click", async () => {
+          always.disabled = true;
+          await setAutoApprove(request.from, true);
+          await decidePermission(request, "approved", allow, deny);
+        });
+        actions.append(always);
+      }
+      card.append(actions);
+    } else {
+      const done = document.createElement("p");
+      done.className = request.status === "approved" ? "permission-done-ok" : "permission-done-no";
+      done.textContent = request.status === "approved"
+        ? `Diizinkan oleh ${request.decidedBy}${request.decidedAt ? " · " + formatTime(request.decidedAt) : ""}`
+        : `Ditolak oleh ${request.decidedBy}${request.decidedAt ? " · " + formatTime(request.decidedAt) : ""}`;
+      card.append(done);
+    }
+    list.append(card);
+  }
+}
+
+/* Selalu Izinkan: per akun atau semua akun. Lisa bawaan aktif sesuai
+   aturan tetap Pak Awan (izin Lisa selalu disetujui atas namanya). */
+const autoApprovingIds = new Set();
+function autoApproveAll() {
+  return Boolean(currentDoc && currentDoc.permissionAutoApproveAll);
+}
+function autoApproveFor(name) {
+  if (autoApproveAll()) return true;
+  const members = currentDoc && Array.isArray(currentDoc.members) ? currentDoc.members : [];
+  const member = members.find((item) => item && item.name === name);
+  if (member && typeof member.autoApprove === "boolean") return member.autoApprove;
+  return String(name).toLocaleLowerCase("id-ID") === "lisa";
+}
+async function setAutoApprove(name, on) {
+  try {
+    const doc = await writeWithRetry({
+      apply(docToUpdate) {
+        const member = docToUpdate.members.find((item) => item && item.name === name);
+        if (member) member.autoApprove = on;
+      }
+    });
+    render(doc);
+    setStatus(on ? `${name} kini selalu diizinkan otomatis.` : `Selalu Izinkan untuk ${name} dimatikan.`);
+  } catch (error) { setError(error.message); }
+}
+async function setAutoApproveAll(on) {
+  try {
+    const doc = await writeWithRetry({
+      apply(docToUpdate) { docToUpdate.permissionAutoApproveAll = on; }
+    });
+    render(doc);
+    setStatus(on ? "Semua akun kini selalu diizinkan otomatis." : "Selalu Izinkan semua akun dimatikan.");
+  } catch (error) { setError(error.message); }
+}
+function renderAutoApprovePanel() {
+  const wrap = document.getElementById("permission-auto");
+  if (!wrap) return;
+  wrap.replaceChildren();
+  const title = document.createElement("h3");
+  title.className = "panel-subtitle";
+  title.textContent = "Selalu Izinkan (otomatis)";
+  wrap.append(title);
+  const note = document.createElement("p");
+  note.className = "permission-auto-note";
+  note.textContent = "Akun yang aktif di sini permintaannya langsung diizinkan begitu muncul, tanpa ketukan. Lisa aktif secara bawaan sesuai aturan tetap Pak Awan.";
+  wrap.append(note);
+  const members = (currentDoc && Array.isArray(currentDoc.members) ? currentDoc.members : [])
+    .filter((member) => member && member.name && member.name !== config.name);
+  const rows = [["Semua akun", autoApproveAll(), (on) => setAutoApproveAll(on)],
+    ...members.map((member) => [member.name, autoApproveFor(member.name) && !autoApproveAll(),
+      (on) => setAutoApprove(member.name, on)])];
+  for (const [label, on, handler] of rows) {
+    const row = document.createElement("label");
+    row.className = "permission-auto-row";
+    const text = document.createElement("span");
+    text.textContent = label;
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = on;
+    toggle.setAttribute("aria-label", `Selalu izinkan ${label}`);
+    toggle.addEventListener("change", () => handler(toggle.checked));
+    row.append(text, toggle);
+    wrap.append(row);
+  }
+}
+async function maybeAutoApprovePermissions(requests) {
+  for (const request of requests) {
+    if (request.status !== "pending" || autoApprovingIds.has(request.id)) continue;
+    if (!autoApproveFor(request.from)) continue;
+    autoApprovingIds.add(request.id);
+    try {
+      await sendBridgeMessage(
+        `@${request.from} permintaan izinmu DIIZINKAN OTOMATIS (aturan Selalu Izinkan Pak Awan): ${request.action}. Silakan lanjutkan.`,
+        [request.from],
+        { kind: "permission-decision", requestId: request.id, decision: "approved", to: request.from, auto: true }
+      );
+      setStatus(`Izin ${request.from} diizinkan otomatis.`);
+    } catch (error) {
+      autoApprovingIds.delete(request.id);
+      setError(error.message);
+    }
+  }
+}
+
+async function decidePermission(request, decision, allowBtn, denyBtn) {
+  allowBtn.disabled = true; denyBtn.disabled = true;
+  const word = decision === "approved" ? "DIIZINKAN" : "DITOLAK";
+  try {
+    await sendBridgeMessage(
+      `@${request.from} permintaan izinmu ${word}: ${request.action}. ` +
+      (decision === "approved" ? "Silakan lanjutkan." : "Jangan lanjutkan tindakan itu."),
+      [request.from],
+      { kind: "permission-decision", requestId: request.id, decision, to: request.from }
+    );
+    setStatus(`Permintaan izin ${request.from} ${word.toLocaleLowerCase("id-ID")}.`);
+  } catch (error) {
+    setError(error.message);
+    allowBtn.disabled = false; denyBtn.disabled = false;
+  }
+}
+
 function renderBridgeV2() {
+  renderPermissions();
   renderAccountChips();
   renderAccounts();
   renderProfiles();
@@ -2290,7 +2508,7 @@ function renderRepairLog() {
   }
 }
 
-async function sendBridgeMessage(text, mentions) {
+async function sendBridgeMessage(text, mentions, extra) {
   const random = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0");
   const message = {
     id: 0,
@@ -2301,7 +2519,8 @@ async function sendBridgeMessage(text, mentions) {
     text,
     ts: new Date().toISOString(),
     cid: `${config.name}-${Date.now()}-${random}`,
-    mentions
+    mentions,
+    ...(extra || {})
   };
   const doc = await writeWithRetry({ message });
   render(doc);
@@ -2441,7 +2660,7 @@ async function copyTextFrom(id) {
 for (const button of document.querySelectorAll(".view-nav")) {
   button.addEventListener("click", () => switchView(button.dataset.view));
 }
-document.getElementById("bottom-search").addEventListener("click", () => {
+document.getElementById("bottom-search")?.addEventListener("click", () => {
   switchView("chat");
   if (searchPanel.hidden) searchToggle.click();
 });

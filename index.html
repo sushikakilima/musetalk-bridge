@@ -108,6 +108,13 @@
               <span>Profil Akun</span>
             </span>
           </button>
+          <button class="nav-row view-nav" type="button" data-view="permissions">
+            <span class="nav-row-lead">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4"/></svg>
+              <span>Permintaan Izin</span>
+            </span>
+            <span id="nav-permissions-badge" class="nav-badge nav-badge-alert" hidden>0</span>
+          </button>
           <button class="nav-row view-nav" type="button" data-view="health">
             <span class="nav-row-lead">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
@@ -237,6 +244,21 @@
         </div>
       </section>
 
+      <section id="view-permissions" class="panel-viewport" aria-label="Permintaan izin akun" hidden>
+        <div class="panel-shell">
+          <div class="panel-head">
+            <div>
+              <h2>Permintaan Izin</h2>
+              <p>Lisa, Deby, dan akun lain meminta izin di sini sebelum tindakan penting. Ketuk <strong>Izinkan</strong> atau <strong>Tolak</strong> — keputusan terkirim balik ke akun itu lewat ruangan.</p>
+            </div>
+          </div>
+          <div id="permission-summary" class="health-summary"></div>
+          <div id="permission-auto" class="permission-auto"></div>
+          <div id="permission-list" class="permission-list"></div>
+          <p id="permission-empty" class="panel-empty" hidden>Belum ada permintaan izin. Akun mengirimnya dengan perintah bridge.sh izin.</p>
+        </div>
+      </section>
+
       <section id="view-health" class="panel-viewport" aria-label="Kesehatan setiap akun" hidden>
         <div class="panel-shell">
           <div class="panel-head">
@@ -291,14 +313,15 @@
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/></svg>
           <span>Profil</span>
         </button>
+        <button class="bottom-nav-btn view-nav" type="button" data-view="permissions">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4"/></svg>
+          <span>Izin</span>
+          <span id="bottom-permissions-badge" class="nav-badge nav-badge-alert" hidden>0</span>
+        </button>
         <button class="bottom-nav-btn view-nav" type="button" data-view="health">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
           <span>Sehat</span>
           <span id="bottom-health-badge" class="nav-badge nav-badge-alert" hidden>0</span>
-        </button>
-        <button id="bottom-search" class="bottom-nav-btn" type="button">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <span>Cari</span>
         </button>
       </nav>
     </div>
