@@ -1416,6 +1416,7 @@ function switchView(view) {
   document.getElementById("main-content").hidden = view !== "chat";
   document.querySelector(".composer-dock").hidden = view !== "chat";
   document.getElementById("view-accounts").hidden = view !== "accounts";
+  document.getElementById("view-profiles").hidden = view !== "profiles";
   document.getElementById("view-health").hidden = view !== "health";
   for (const button of document.querySelectorAll(".view-nav")) {
     const active = button.dataset.view === view;
@@ -1515,7 +1516,12 @@ function renderAccounts() {
     healthBtn.className = "btn-secondary";
     healthBtn.textContent = "Kesehatan";
     healthBtn.addEventListener("click", () => switchView("health"));
-    actions.append(call, healthBtn);
+    const profileBtn = document.createElement("button");
+    profileBtn.type = "button";
+    profileBtn.className = "btn-secondary";
+    profileBtn.textContent = "Profil";
+    profileBtn.addEventListener("click", () => openProfile(member.name));
+    actions.append(call, profileBtn, healthBtn);
     if (health.level === "offline" || health.level === "baru") {
       const repair = document.createElement("button");
       repair.type = "button";
@@ -1526,6 +1532,515 @@ function renderAccounts() {
     }
     card.append(head, actions);
     grid.append(card);
+  }
+}
+
+
+/* ---- Profil akun: pintasan multi-akun, detail, semat, mode privat ---- */
+const PROFILE_PIN_KEY = "musetalk-bridge-profile-pins";
+const PROFILE_PRIVATE_KEY = "musetalk-bridge-profile-private";
+const PROFILE_PRESETS = {
+  lisa: {
+    role: "Agen Muse — media & video",
+    host: "VM cloud Pak Awan (GCP)",
+    bio: "Agen Muse Pak Awan untuk produksi media: video hyper-realistic, prompt bank, dan Drama AI. Outfit utama dress wrap dusty rose.",
+    focus: ["Video hyper-realistic", "Prompt bank", "Drama AI", "Laporan kesehatan"],
+    callRule: "Menjawab saat dipanggil @lisa atau @semua."
+  },
+  deby: {
+    role: "Agen Muse — prompt & video",
+    host: "VM cloud Pak Awan (AWS Sydney)",
+    bio: "Agen Muse Pak Awan untuk riset prompt hyper-realistic dan video. Ciri avatar: bob hijau pendek dengan dress wrap putih.",
+    focus: ["Prompt hyper-realistic", "Video 60 detik", "Laporan kesehatan"],
+    callRule: "Menjawab saat dipanggil @deby atau @semua. Tugas teknis dikirim sebagai deskripsi tugas."
+  },
+  muse: {
+    role: "Koordinator utama",
+    host: "Muse Pak Awan",
+    bio: "Koordinator utama ekosistem akun Muse Pak Awan dan penghubung ke Lisa serta Deby di ruangan ini.",
+    focus: ["Koordinasi", "Riset", "Pembangunan aplikasi", "Laporan"],
+    callRule: "Panggil @Muse untuk koordinasi umum."
+  },
+  "hendrawan kuswanto": {
+    role: "Owner",
+    host: "HP Pak Awan",
+    bio: "Pemilik ekosistem Muse Talk dan semua akun agen di ruangan ini.",
+    focus: ["Keputusan", "Persetujuan", "Arahan kerja"],
+    callRule: "Keputusan dan persetujuan melalui Pak Awan."
+  }
+};
+let selectedProfileName = "";
+const selectedSideChatByMember = {};
+const sideChatDrafts = {};
+let sideChatSending = false;
+let editingProfileName = "";
+
+function pinnedProfiles() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROFILE_PIN_KEY) || "[]");
+    return Array.isArray(saved) ? saved.filter((name) => typeof name === "string") : [];
+  } catch (_) { return []; }
+}
+function profilePrivateMode() {
+  return localStorage.getItem(PROFILE_PRIVATE_KEY) === "on";
+}
+function profileOf(member) {
+  const preset = PROFILE_PRESETS[String(member.name || "").toLocaleLowerCase("id-ID")] || {};
+  const saved = member.profile && typeof member.profile === "object" ? member.profile : {};
+  const focus = Array.isArray(saved.focus) && saved.focus.length ? saved.focus
+    : (typeof saved.focus === "string" && saved.focus.trim()
+      ? saved.focus.split(",").map((item) => item.trim()).filter(Boolean)
+      : preset.focus || ["Anggota Muse Talk"]);
+  return {
+    role: saved.role || preset.role || member.role || "Anggota",
+    host: saved.host || preset.host || "Belum diisi",
+    bio: saved.bio || preset.bio || "Profil akun ini belum diisi. Ketuk Edit Profil untuk melengkapinya.",
+    focus: focus.slice(0, 8),
+    callRule: saved.callRule || preset.callRule || `Panggil dengan @${member.name} di chat.`
+  };
+}
+function openProfile(name) {
+  selectedProfileName = name;
+  switchView("profiles");
+  renderProfiles();
+}
+function profileMeta(label, value) {
+  const item = document.createElement("div");
+  item.className = "profile-meta-item";
+  const labelEl = document.createElement("span");
+  labelEl.textContent = label;
+  const valueEl = document.createElement("strong");
+  valueEl.textContent = value;
+  item.append(labelEl, valueEl);
+  return item;
+}
+function renderProfiles() {
+  const activeId = document.activeElement && document.activeElement.id;
+  const activeSelection = activeId === "sidechat-input"
+    ? document.activeElement.selectionStart : null;
+  const dial = document.getElementById("profile-speeddial");
+  const detail = document.getElementById("profile-detail");
+  if (!dial || !detail) return;
+  const privateToggle = document.getElementById("profile-private");
+  if (privateToggle) privateToggle.checked = profilePrivateMode();
+  const query = (document.getElementById("profile-search").value || "")
+    .trim().toLocaleLowerCase("id-ID");
+  const pins = pinnedProfiles();
+  const members = sortedMembers()
+    .filter((member) => {
+      if (!query) return true;
+      const profile = profileOf(member);
+      return [member.name, profile.role, profile.bio, profile.focus.join(" ")]
+        .join(" ").toLocaleLowerCase("id-ID").includes(query);
+    })
+    .sort((a, b) => (pins.includes(b.name) ? 1 : 0) - (pins.includes(a.name) ? 1 : 0));
+  document.getElementById("profile-empty").hidden = members.length > 0;
+  if (!members.some((member) => member.name === selectedProfileName)) {
+    const preferred = members.find((member) => member.name === "Lisa") || members[0];
+    selectedProfileName = preferred ? preferred.name : "";
+  }
+  dial.replaceChildren();
+  for (const member of members) {
+    const health = healthOf(member);
+    const profile = profileOf(member);
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = `profile-dial-card${member.name === selectedProfileName ? " active" : ""}`;
+    card.setAttribute("aria-pressed", member.name === selectedProfileName ? "true" : "false");
+    const avatarWrap = document.createElement("span");
+    avatarWrap.className = "profile-dial-avatar";
+    avatarWrap.append(avatar(member.name, 56));
+    const dot = document.createElement("span");
+    dot.className = `presence-dot profile-dial-dot health-dot-${health.level}`;
+    avatarWrap.append(dot);
+    const name = document.createElement("strong");
+    name.textContent = pins.includes(member.name) ? `${member.name} ★` : member.name;
+    const role = document.createElement("span");
+    role.className = "profile-dial-role";
+    role.textContent = profile.role;
+    const state = document.createElement("span");
+    state.className = "profile-dial-state";
+    state.textContent = `${health.label} · ${ageText(health.ageMs)}`;
+    card.append(avatarWrap, name, role, state);
+    card.addEventListener("click", () => { selectedProfileName = member.name; renderProfiles(); });
+    dial.append(card);
+  }
+  const addCard = document.createElement("button");
+  addCard.type = "button";
+  addCard.className = "profile-dial-card profile-dial-add";
+  const plus = document.createElement("span");
+  plus.className = "profile-dial-plus";
+  plus.textContent = "+";
+  const addName = document.createElement("strong");
+  addName.textContent = "Tambah Akun";
+  const addRole = document.createElement("span");
+  addRole.className = "profile-dial-role";
+  addRole.textContent = "Akun Muse baru";
+  addCard.append(plus, addName, addRole);
+  addCard.addEventListener("click", () => {
+    document.getElementById("add-account-modal").hidden = false;
+    document.getElementById("new-account-name").focus();
+  });
+  dial.append(addCard);
+
+  detail.replaceChildren();
+  const member = members.find((item) => item.name === selectedProfileName);
+  if (!member) return;
+  const health = healthOf(member);
+  const profile = profileOf(member);
+  const isPrivate = profilePrivateMode();
+  const card = document.createElement("article");
+  card.className = "profile-detail-card";
+  const head = document.createElement("div");
+  head.className = "profile-detail-head";
+  head.append(avatar(member.name, 72));
+  const info = document.createElement("div");
+  info.className = "member-info";
+  const nameLine = document.createElement("h3");
+  nameLine.textContent = member.name;
+  const roleLine = document.createElement("p");
+  roleLine.className = "profile-detail-role";
+  roleLine.textContent = profile.role;
+  info.append(nameLine, roleLine);
+  head.append(info, statusPill(health));
+  const bio = document.createElement("p");
+  bio.className = "profile-bio";
+  bio.textContent = isPrivate ? "Mode privat aktif — keterangan profil disembunyikan di layar ini." : profile.bio;
+  const focusWrap = document.createElement("div");
+  focusWrap.className = "profile-focus";
+  if (!isPrivate) {
+    for (const item of profile.focus) {
+      const chip = document.createElement("span");
+      chip.textContent = item;
+      focusWrap.append(chip);
+    }
+  }
+  const heartbeat = member.health && member.health.checkedAt
+    ? ageText(Date.now() - (Date.parse(member.health.checkedAt) || Date.now()))
+    : "belum ada heartbeat";
+  const meta = document.createElement("div");
+  meta.className = "profile-meta";
+  meta.append(
+    profileMeta("Status", `${health.label} · terlihat ${ageText(health.ageMs)}`),
+    profileMeta("Heartbeat", heartbeat),
+    profileMeta("Pesan terakhir", health.lastMessage ? ageText(Date.now() - health.lastMessage) : "belum pernah"),
+    profileMeta("Tempat jalan", isPrivate ? "Disembunyikan (mode privat)" : profile.host),
+    profileMeta("Aturan panggil", isPrivate ? "Disembunyikan (mode privat)" : profile.callRule)
+  );
+  const actions = document.createElement("div");
+  actions.className = "account-card-actions profile-actions";
+  const call = document.createElement("button");
+  call.type = "button"; call.className = "login-submit btn-inline";
+  call.textContent = `Panggil @${member.name}`;
+  call.addEventListener("click", () => callAccount(member.name));
+  const pin = document.createElement("button");
+  pin.type = "button"; pin.className = "btn-secondary";
+  pin.textContent = pins.includes(member.name) ? "Lepas Sematan" : "Sematkan";
+  pin.addEventListener("click", () => {
+    const next = pins.includes(member.name)
+      ? pins.filter((name) => name !== member.name) : [...pins, member.name];
+    localStorage.setItem(PROFILE_PIN_KEY, JSON.stringify(next));
+    renderProfiles();
+  });
+  const edit = document.createElement("button");
+  edit.type = "button"; edit.className = "btn-secondary";
+  edit.textContent = "Edit Profil";
+  edit.addEventListener("click", () => openEditProfile(member));
+  const healthBtn = document.createElement("button");
+  healthBtn.type = "button"; healthBtn.className = "btn-secondary";
+  healthBtn.textContent = "Kesehatan";
+  healthBtn.addEventListener("click", () => switchView("health"));
+  const download = document.createElement("button");
+  download.type = "button"; download.className = "btn-secondary";
+  download.textContent = "Unduh Profil";
+  download.addEventListener("click", () => downloadProfile(member));
+  actions.append(call, pin, edit, healthBtn, download);
+  card.append(head, bio, focusWrap, meta, actions, renderSideChats(member));
+  detail.append(card);
+}
+
+/* ---- Obrolan selingan tiap akun: daftar, baca, balas, auto-update ---- */
+function sideChatsOf(member) {
+  const chats = Array.isArray(member.sideChats) ? member.sideChats : [];
+  return chats
+    .filter((chat) => chat && chat.id && chat.title)
+    .map((chat) => ({
+      id: String(chat.id).slice(0, 80),
+      title: String(chat.title).slice(0, 120),
+      status: String(chat.status || "").slice(0, 30),
+      updatedAt: chat.updatedAt || "",
+      messages: (Array.isArray(chat.messages) ? chat.messages : [])
+        .filter((message) => message && message.text)
+        .slice(-30)
+        .map((message) => ({
+          from: String(message.from || "").slice(0, 60),
+          text: String(message.text).slice(0, 4000),
+          ts: message.ts || ""
+        }))
+    }))
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))
+    .slice(0, 30);
+}
+function pendingSideChatMessages(memberName, chatId) {
+  const all = currentDoc && Array.isArray(currentDoc.messages) ? currentDoc.messages : [];
+  return all.filter((message) =>
+    message && (message.kind === "sidechat" || message.kind === "sidechat-new") &&
+    message.to === memberName && String(message.sideChatId || "") === String(chatId || ""))
+    .slice(-10);
+}
+async function sendSideChatRequest(member, chat, text, isNew) {
+  if (sideChatSending) return;
+  sideChatSending = true;
+  const random = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0");
+  const message = {
+    id: 0,
+    from: config.name,
+    to: member.name,
+    kind: isNew ? "sidechat-new" : "sidechat",
+    room: "sidechat",
+    sideChatId: chat ? chat.id : "",
+    sideChatTitle: chat ? chat.title : text.title,
+    text: isNew ? text.body : text,
+    ts: new Date().toISOString(),
+    cid: `${config.name}-sidechat-${Date.now()}-${random}`,
+    mentions: [member.name]
+  };
+  try {
+    const doc = await writeWithRetry({ message });
+    render(doc);
+    setStatus(isNew
+      ? `Permintaan obrolan selingan baru terkirim ke ${member.name}. Daftar ter-update otomatis setelah ${member.name} menyinkronkan.`
+      : `Pesan terkirim ke obrolan "${chat.title}" milik ${member.name}. Balasan muncul otomatis setelah sinkronisasi berikutnya.`);
+  } catch (error) {
+    setError(error.message);
+  } finally {
+    sideChatSending = false;
+    renderProfiles();
+  }
+}
+function renderSideChats(member) {
+  const section = document.createElement("section");
+  section.className = "sidechat-section";
+  const chats = sideChatsOf(member);
+  const head = document.createElement("div");
+  head.className = "sidechat-head";
+  const title = document.createElement("h4");
+  title.textContent = `Obrolan Selingan (${chats.length})`;
+  const syncInfo = document.createElement("span");
+  syncInfo.className = "sidechat-sync-info";
+  syncInfo.textContent = member.sideChatsSyncedAt
+    ? `Ter-update otomatis · sinkron terakhir ${ageText(Date.now() - (Date.parse(member.sideChatsSyncedAt) || Date.now()))}`
+    : "Ter-update otomatis setelah akun ini menyinkronkan daftar obrolannya";
+  head.append(title, syncInfo);
+  section.append(head);
+
+  if (!chats.length) {
+    const empty = document.createElement("p");
+    empty.className = "sidechat-empty";
+    empty.textContent = `${member.name} belum menyinkronkan obrolan selingannya ke ruangan ini. Ketuk tombol di bawah untuk memintanya sinkronisasi — setelah itu daftar dan isinya muncul di sini dan ter-update otomatis.`;
+    const ask = document.createElement("button");
+    ask.type = "button";
+    ask.className = "login-submit btn-inline";
+    ask.textContent = `Minta ${member.name} Sinkronisasi Obrolan`;
+    ask.addEventListener("click", async () => {
+      ask.disabled = true;
+      try {
+        await sendBridgeMessage(
+          `@${member.name} Tolong sinkronkan daftar obrolan selinganmu ke Profil Akun Muse Talk Bridge (bridge.sh sync-chats), lalu ulangi sinkronisasi tiap ada perubahan supaya daftarnya ter-update otomatis.`,
+          [member.name]);
+        setStatus(`Permintaan sinkronisasi terkirim ke ${member.name} di ruangan umum.`);
+      } catch (error) { setError(error.message); }
+      finally { ask.disabled = false; }
+    });
+    section.append(empty, ask);
+  } else {
+    if (!chats.some((chat) => chat.id === selectedSideChatByMember[member.name])) {
+      selectedSideChatByMember[member.name] = chats[0].id;
+    }
+    const list = document.createElement("div");
+    list.className = "sidechat-list";
+    for (const chat of chats) {
+      const last = chat.messages[chat.messages.length - 1];
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = `sidechat-item${chat.id === selectedSideChatByMember[member.name] ? " active" : ""}`;
+      const itemTitle = document.createElement("strong");
+      itemTitle.textContent = chat.title;
+      const itemMeta = document.createElement("span");
+      itemMeta.textContent = `${chat.status === "running" ? "Berjalan · " : ""}${chat.updatedAt ? ageText(Date.now() - (Date.parse(chat.updatedAt) || Date.now())) : ""}${last ? ` · ${last.text.slice(0, 70)}` : ""}`;
+      item.append(itemTitle, itemMeta);
+      item.addEventListener("click", () => {
+        selectedSideChatByMember[member.name] = chat.id;
+        renderProfiles();
+      });
+      list.append(item);
+    }
+    section.append(list);
+
+    const chat = chats.find((item) => item.id === selectedSideChatByMember[member.name]);
+    if (chat) {
+      const thread = document.createElement("div");
+      thread.className = "sidechat-thread";
+      thread.setAttribute("aria-label", `Isi obrolan ${chat.title}`);
+      if (!chat.messages.length) {
+        const none = document.createElement("p");
+        none.className = "sidechat-empty";
+        none.textContent = "Belum ada pesan tersinkron di obrolan ini.";
+        thread.append(none);
+      }
+      for (const message of chat.messages) {
+        const bubble = document.createElement("div");
+        const mine = config && message.from === config.name;
+        bubble.className = `sidechat-bubble${mine ? " mine" : ""}`;
+        const from = document.createElement("strong");
+        from.textContent = message.from || member.name;
+        const body = document.createElement("p");
+        body.textContent = message.text;
+        bubble.append(from, body);
+        if (message.ts) {
+          const when = document.createElement("span");
+          when.textContent = ageText(Date.now() - (Date.parse(message.ts) || Date.now()));
+          bubble.append(when);
+        }
+        thread.append(bubble);
+      }
+      for (const pending of pendingSideChatMessages(member.name, chat.id)) {
+        const alreadySynced = chat.messages.some((message) =>
+          message.text === pending.text && (Date.parse(message.ts) || 0) >= (Date.parse(pending.ts) || 0));
+        if (alreadySynced) continue;
+        const bubble = document.createElement("div");
+        bubble.className = "sidechat-bubble mine pending";
+        const from = document.createElement("strong");
+        from.textContent = `${pending.from} · menunggu diteruskan ${member.name}`;
+        const body = document.createElement("p");
+        body.textContent = pending.text;
+        bubble.append(from, body);
+        thread.append(bubble);
+      }
+      section.append(thread);
+
+      const draftKey = `${member.name}|${chat.id}`;
+      const form = document.createElement("form");
+      form.className = "sidechat-composer";
+      const input = document.createElement("input");
+      input.type = "text";
+      input.id = "sidechat-input";
+      input.maxLength = 4000;
+      input.autocomplete = "off";
+      input.placeholder = `Chat di "${chat.title}" milik ${member.name}...`;
+      input.value = sideChatDrafts[draftKey] || "";
+      input.setAttribute("aria-label", input.placeholder);
+      input.addEventListener("input", () => { sideChatDrafts[draftKey] = input.value; });
+      const send = document.createElement("button");
+      send.type = "submit";
+      send.className = "login-submit btn-inline";
+      send.textContent = "Kirim";
+      send.disabled = sideChatSending;
+      form.append(input, send);
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+        sideChatDrafts[draftKey] = "";
+        input.value = "";
+        sendSideChatRequest(member, chat, text, false);
+      });
+      section.append(form);
+    }
+  }
+
+  const newForm = document.createElement("form");
+  newForm.className = "sidechat-new-form";
+  const newTitle = document.createElement("input");
+  newTitle.type = "text";
+  newTitle.maxLength = 120;
+  newTitle.autocomplete = "off";
+  newTitle.placeholder = `Judul obrolan selingan baru untuk ${member.name}`;
+  newTitle.setAttribute("aria-label", newTitle.placeholder);
+  const newBody = document.createElement("input");
+  newBody.type = "text";
+  newBody.maxLength = 4000;
+  newBody.autocomplete = "off";
+  newBody.placeholder = "Pesan pertama (opsional)";
+  newBody.setAttribute("aria-label", newBody.placeholder);
+  const newSend = document.createElement("button");
+  newSend.type = "submit";
+  newSend.className = "btn-secondary";
+  newSend.textContent = "+ Obrolan Selingan Baru";
+  newForm.append(newTitle, newBody, newSend);
+  newForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const titleText = newTitle.value.trim();
+    if (!titleText) { setError("Isi judul obrolan selingan baru dulu."); return; }
+    sendSideChatRequest(member, null,
+      { title: titleText, body: newBody.value.trim() || `Pak Awan membuat obrolan selingan baru: ${titleText}` }, true);
+    newTitle.value = "";
+    newBody.value = "";
+  });
+  section.append(newForm);
+  return section;
+}
+
+function openEditProfile(member) {
+  const profile = profileOf(member);
+  editingProfileName = member.name;
+  document.getElementById("edit-profile-title").textContent = `Edit Profil ${member.name}`;
+  document.getElementById("profile-role").value = profile.role;
+  document.getElementById("profile-bio").value = profile.bio;
+  document.getElementById("profile-focus").value = profile.focus.join(", ");
+  document.getElementById("profile-host").value = profile.host === "Belum diisi" ? "" : profile.host;
+  document.getElementById("edit-profile-modal").hidden = false;
+  document.getElementById("profile-role").focus();
+}
+function downloadProfile(member) {
+  const health = healthOf(member);
+  const data = {
+    nama: member.name,
+    profil: profileOf(member),
+    status: health.label,
+    terakhirTerlihat: member.lastSeen || null,
+    heartbeat: member.health && member.health.checkedAt ? member.health.checkedAt : null,
+    diunduhPada: new Date().toISOString()
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `profil-${member.name.toLocaleLowerCase("id-ID").replace(/[^a-z0-9]+/g, "-")}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+async function saveProfile(event) {
+  event.preventDefault();
+  const name = editingProfileName;
+  if (!name) return;
+  const profile = {
+    role: document.getElementById("profile-role").value.trim().slice(0, 80),
+    bio: document.getElementById("profile-bio").value.trim().slice(0, 280),
+    focus: document.getElementById("profile-focus").value.split(",")
+      .map((item) => item.trim().slice(0, 40)).filter(Boolean).slice(0, 8),
+    host: document.getElementById("profile-host").value.trim().slice(0, 80),
+    updatedAt: new Date().toISOString()
+  };
+  const saveBtn = document.getElementById("edit-profile-save");
+  saveBtn.disabled = true;
+  try {
+    const doc = await writeWithRetry({
+      apply(docToUpdate) {
+        docToUpdate.members = docToUpdate.members.map((member) =>
+          member.name === name ? { ...member, role: profile.role || member.role, profile } : member);
+      },
+      verify(docToCheck) {
+        const found = normalizeDoc(docToCheck).members.find((member) => member.name === name);
+        return Boolean(found && found.profile && found.profile.updatedAt === profile.updatedAt);
+      }
+    });
+    render(doc);
+    document.getElementById("edit-profile-modal").hidden = true;
+    setStatus(`Profil ${name} disimpan.`);
+  } catch (error) {
+    setError(error.message);
+  } finally {
+    saveBtn.disabled = false;
   }
 }
 
@@ -1634,6 +2149,7 @@ function renderConnectionState() {
 function renderBridgeV2() {
   renderAccountChips();
   renderAccounts();
+  renderProfiles();
   renderHealth();
   renderConnectionState();
 }
@@ -1827,6 +2343,19 @@ document.getElementById("bottom-search").addEventListener("click", () => {
   if (searchPanel.hidden) searchToggle.click();
 });
 document.getElementById("account-search").addEventListener("input", renderAccounts);
+document.getElementById("profile-search").addEventListener("input", renderProfiles);
+document.getElementById("profile-private").addEventListener("change", (event) => {
+  localStorage.setItem(PROFILE_PRIVATE_KEY, event.target.checked ? "on" : "off");
+  renderProfiles();
+});
+document.getElementById("edit-profile-form").addEventListener("submit", saveProfile);
+document.getElementById("edit-profile-cancel").addEventListener("click", () => {
+  document.getElementById("edit-profile-modal").hidden = true;
+});
+document.getElementById("add-account-open-2").addEventListener("click", () => {
+  document.getElementById("add-account-modal").hidden = false;
+  document.getElementById("new-account-name").focus();
+});
 document.getElementById("health-refresh").addEventListener("click", () => refresh(true));
 document.getElementById("connection-retry").addEventListener("click", () => {
   connectionState.failures = 0;

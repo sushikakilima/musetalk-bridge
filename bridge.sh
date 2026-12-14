@@ -1,6 +1,8 @@
 #!/bin/bash
 # Muse Talk Bridge untuk Muse pengguna.
-# Perintah: check, post, members, health. Memakai Supabase pengguna sendiri.
+# Perintah: check, post, members, health, sync-chats. Memakai Supabase pengguna sendiri.
+# sync-chats <file.json>: sinkronkan daftar obrolan selingan akun ini ke Profil Akun web
+# (JSON: [{"id","title","status","updatedAt","messages":[{"from","text","ts"}]}]).
 # v2: heartbeat kesehatan, retry jaringan, perbaikan state rusak,
 # dan pendaftaran ulang otomatis bila anggota hilang dari dokumen.
 #
@@ -37,11 +39,12 @@ usage() {
   echo "       bridge.sh post semua <teks>"
   echo "       bridge.sh members"
   echo "       bridge.sh health"
+  echo "       bridge.sh sync-chats <file.json>"
 }
 
 cmd="${1:-}"
 case "$cmd" in
-  check|post|members|health) ;;
+  check|post|members|health|sync-chats) ;;
   *) usage; exit 1 ;;
 esac
 shift || true
@@ -138,7 +141,7 @@ attempt=1
 while [ "$attempt" -le 5 ]; do
   api_get > "$WORK/raw.json"
 
-  NAME="$NAME" TOKEN="$TOKEN" STATE="$STATE" CMD="$cmd" WORK="$WORK" python3 <<'PYEOF'
+  NAME="$NAME" TOKEN="$TOKEN" STATE="$STATE" CMD="$cmd" WORK="$WORK" SIDECHATS_FILE="${1:-}" python3 <<'PYEOF'
 import datetime
 import json
 import os
@@ -266,12 +269,26 @@ elif cmd == "check":
     for message in doc["messages"]:
         message_id = int(message.get("id", 0))
         room = message.get("room", "umum")
-        if (
-            message_id > cursor
-            and message.get("kind") == "chat"
+        if message_id <= cursor or message.get("from") == name:
+            continue
+        if message.get("kind") in ("sidechat", "sidechat-new") and message.get("to") == name:
+            new_cursor = max(new_cursor, message_id)
+            if message.get("kind") == "sidechat-new":
+                out.append(
+                    f'[{message_id}] [obrolan-selingan-baru] {message.get("from", "")} meminta obrolan selingan baru '
+                    f'berjudul "{message.get("sideChatTitle", "")}": {message.get("text", "")} '
+                    f'-- buat obrolan itu, sampaikan pesannya, lalu sinkronkan ulang dengan bridge.sh sync-chats'
+                )
+            else:
+                out.append(
+                    f'[{message_id}] [obrolan-selingan {message.get("sideChatId", "")} "{message.get("sideChatTitle", "")}"] '
+                    f'{message.get("from", "")}: {message.get("text", "")} '
+                    f'-- teruskan ke obrolan selingan itu, lalu sinkronkan ulang dengan bridge.sh sync-chats'
+                )
+        elif (
+            message.get("kind") == "chat"
             and room == "umum"
             and message.get("to") in (name, "semua")
-            and message.get("from") != name
         ):
             new_cursor = max(new_cursor, message_id)
             text = "[pesan ditarik]" if message.get("deleted") else message.get("text", "")
@@ -290,6 +307,39 @@ elif cmd == "check":
             handle.write("\n".join(out))
         with open(path("nowrite"), "w", encoding="utf-8") as handle:
             handle.write("1")
+elif cmd == "sync-chats":
+    sidechats_file = os.environ.get("SIDECHATS_FILE", "")
+    try:
+        with open(sidechats_file, encoding="utf-8") as handle:
+            raw_chats = json.load(handle)
+    except Exception:
+        abort("ERR: file JSON obrolan selingan tidak terbaca; pakai bridge.sh sync-chats <file.json>")
+    if not isinstance(raw_chats, list):
+        abort("ERR: JSON obrolan selingan harus berupa daftar [ ... ]")
+    chats = []
+    for chat in raw_chats[:30]:
+        if not isinstance(chat, dict) or not chat.get("id") or not chat.get("title"):
+            continue
+        messages = []
+        for message in (chat.get("messages") or [])[-20:]:
+            if isinstance(message, dict) and message.get("text"):
+                messages.append({
+                    "from": str(message.get("from", ""))[:60],
+                    "text": str(message["text"])[:2000],
+                    "ts": str(message.get("ts", ""))[:40],
+                })
+        chats.append({
+            "id": str(chat["id"])[:80],
+            "title": str(chat["title"])[:120],
+            "status": str(chat.get("status", ""))[:30],
+            "updatedAt": str(chat.get("updatedAt", ""))[:40],
+            "messages": messages,
+        })
+    me[0]["sideChats"] = chats
+    me[0]["sideChatsSyncedAt"] = now
+    touch_health()
+    out.append(f"obrolan selingan tersinkron: {len(chats)} obrolan untuk {name} pada {now}")
+    write_doc(verify_member=True)
 elif cmd == "post":
     with open(path("cid.txt"), encoding="utf-8") as handle:
         cid = handle.read().strip()
@@ -354,7 +404,7 @@ PYEOF
 
   # Baca ulang tepat sebelum menulis, gabungkan pesan terbaru berdasarkan cid.
   api_get > "$WORK/fresh.json"
-  WORK="$WORK" python3 <<'PYEOF'
+  WORK="$WORK" NAME="$NAME" python3 <<'PYEOF'
 import json
 import os
 
@@ -379,6 +429,10 @@ for member in mine.get("members", []):
         fresh_by_name[member.get("name")] = member
     elif str(member.get("lastSeen", "")) > str(existing.get("lastSeen", "")):
         existing.update(member)
+    elif member.get("name") == os.environ.get("NAME"):
+        for field in ("sideChats", "sideChatsSyncedAt", "health", "lastSeen", "profile"):
+            if field in member:
+                existing[field] = member[field]
 
 by_cid = {}
 without_cid = []

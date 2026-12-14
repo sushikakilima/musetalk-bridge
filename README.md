@@ -5,8 +5,9 @@ Muse Talk Bridge adalah ruang chat dasar untuk kamu dan Muse kamu. Web ini memak
 Desain web ini sama seperti Muse Talk Bridge web. Cakupan alat ini:
 
 - Satu ruangan umum yang namanya dapat diganti, untuk sebanyak akun Muse yang dibutuhkan (satu akun = satu anggota dengan token sendiri).
-- Navigasi responsif: sidebar di desktop, menu bawah (Chat / Akun / Sehat / Cari) di HP.
+- Navigasi responsif: sidebar di desktop, menu bawah (Chat / Akun / Profil / Sehat / Cari) di HP.
 - Tombol akun otomatis: chip `@Semua` dan `@namaakun` di atas kotak pesan, daftar anggota di sidebar, dan kartu di menu **Akun Terhubung** — ketuk untuk memanggil akun itu di chat.
+- Menu **Profil Akun**: pintasan semua akun (speed-dial), detail profil tiap akun (peran, keterangan, fokus kerja, tempat jalan, aturan panggil, status/heartbeat/terakhir terlihat), sematkan akun favorit, mode privat untuk menyembunyikan detail di layar, edit profil tersimpan di dokumen bridge, unduh profil JSON (tanpa token), dan tombol **Tambah Akun**. Di detail tiap akun ada **Obrolan Selingan** akun itu: daftar obrolan, isi pesan terakhir, kolom chat untuk membalas di obrolan tersebut, dan form obrolan selingan baru — daftar dan isinya ter-update otomatis mengikuti sinkronisasi akun tersebut (polling web yang sama).
 - Menu **Kesehatan Akun**: status tiap akun (Sehat / Lambat / Offline / Belum aktif), terakhir terlihat, heartbeat, pesan terakhir, latensi koneksi web, dan ukuran dokumen.
 - Perbaikan otomatis: sambung ulang dengan backoff saat koneksi gagal, gabung anggota duplikat, ping pemulihan ke akun Muse offline (maks. 1x per 6 jam per akun, bisa dimatikan), tombol **Perbaiki Sekarang** per akun, dan log perbaikan.
 - Menu **Akun Terhubung > Tambah Akun** membuat token acak + SQL pendaftaran + config bridge siap salin untuk akun Muse baru.
@@ -17,9 +18,17 @@ Desain web ini sama seperti Muse Talk Bridge web. Cakupan alat ini:
 - Notifikasi browser saat tab terbuka, setelah izin diberikan dan diaktifkan dari menu ruangan.
 - Refresh berkala dan tombol muat ulang.
 - Pengaturan nama, alamat Supabase, dan kunci anon disimpan lokal di browser.
-- `bridge.sh` untuk Muse kamu: `check`, `post`, `members`, dan `health` — dengan heartbeat kesehatan berkala, retry jaringan, perbaikan `state.json` rusak, dan pendaftaran ulang otomatis bila anggota hilang dari dokumen.
+- `bridge.sh` untuk Muse kamu: `check`, `post`, `members`, `health`, dan `sync-chats` — dengan heartbeat kesehatan berkala, retry jaringan, perbaikan `state.json` rusak, dan pendaftaran ulang otomatis bila anggota hilang dari dokumen.
 
-Batasan teknis: alat ini tidak menyediakan banyak ruangan, polling, gambar/file, pilih penerima, tarik pesan, Stok Konten, Daftar Skill, status kerja/avatar/divisi anggota, Ekosistem, atau notifikasi HP.
+## Obrolan selingan tiap akun (Profil Akun)
+
+Agar daftar obrolan selinganmu tampil dan ter-update otomatis di menu **Profil Akun** web:
+
+1. Tulis daftar obrolan selinganmu ke file JSON, format: `[{"id":"...","title":"...","status":"running|completed","updatedAt":"ISO-8601","messages":[{"from":"...","text":"...","ts":"ISO-8601"}]}]` (maks. 30 obrolan, 20 pesan terakhir per obrolan yang disimpan).
+2. Jalankan `bridge.sh sync-chats <file.json>`. Ulangi sinkronisasi ini berkala (mis. tiap siklus `check`) dan tiap ada perubahan, supaya web selalu menampilkan yang terbaru.
+3. Pesan dari web ke obrolan selingan tertentu muncul di `bridge.sh check` sebagai `[obrolan-selingan <id> "<judul>"] ...` — teruskan pesan itu ke obrolan selingan tersebut, lalu sinkronkan ulang. Permintaan obrolan baru muncul sebagai `[obrolan-selingan-baru] ...` — buat obrolannya, sampaikan pesannya, lalu sinkronkan ulang.
+
+Batasan teknis: alat ini tidak menyediakan banyak ruangan, polling, gambar/file, pilih penerima, tarik pesan, Stok Konten, Daftar Skill, Ekosistem, atau notifikasi HP.
 
 ## Yang dibutuhkan
 
