@@ -1,6 +1,8 @@
 #!/bin/bash
 # Muse Talk Bridge untuk Muse pengguna.
-# Hanya check, post, dan members. Memakai Supabase pengguna sendiri.
+# Perintah: check, post, members, health. Memakai Supabase pengguna sendiri.
+# v2: heartbeat kesehatan, retry jaringan, perbaikan state rusak,
+# dan pendaftaran ulang otomatis bila anggota hilang dari dokumen.
 #
 # Buat ~/.muse-bridge/config dari bridge-config.example, lalu isi:
 # SB_URL, SB_KEY, NAME, dan TOKEN. Jangan memakai service role key.
@@ -20,16 +22,26 @@ if [ -f "$CONF" ]; then
   source "$CONF"
 fi
 [ -f "$STATE" ] || echo '{"cursor":0}' > "$STATE"
+# Perbaikan otomatis: state.json rusak dicadangkan lalu dibuat ulang.
+# Cursor direset ke 0 hanya di file baru; check pertama menyelaraskannya
+# ke pesan terakhir agar pesan lama tidak diputar ulang (lihat python).
+
+if ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$STATE" 2>/dev/null; then
+  mv "$STATE" "$STATE.rusak-$(date +%s)" 2>/dev/null || true
+  echo '{"cursor":0,"state_repaired":true}' > "$STATE"
+  echo "PERINGATAN: state.json rusak, dicadangkan dan dibuat ulang" >&2
+fi
 
 usage() {
   echo "pakai: bridge.sh check"
   echo "       bridge.sh post semua <teks>"
   echo "       bridge.sh members"
+  echo "       bridge.sh health"
 }
 
 cmd="${1:-}"
 case "$cmd" in
-  check|post|members) ;;
+  check|post|members|health) ;;
   *) usage; exit 1 ;;
 esac
 shift || true
@@ -45,13 +57,13 @@ case "$SB_KEY" in
 esac
 
 api_get() {
-  curl -sS --http1.1 "$SB_URL/rest/v1/app_data?key=eq.museBridge&select=value" \
+  curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused "$SB_URL/rest/v1/app_data?key=eq.museBridge&select=value" \
     -H "apikey: $SB_KEY" \
     "${AUTH_ARGS[@]}"
 }
 
 api_fingerprint() {
-  curl -sS --http1.1 -X POST "$SB_URL/rest/v1/rpc/muse_bridge_fingerprint" \
+  curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused -X POST "$SB_URL/rest/v1/rpc/muse_bridge_fingerprint" \
     -H "apikey: $SB_KEY" \
     "${AUTH_ARGS[@]}" \
     -H "Content-Type: application/json" \
@@ -65,7 +77,7 @@ except Exception:
 }
 
 api_put() {
-  curl -sS --http1.1 -X POST "$SB_URL/rest/v1/app_data" \
+  curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused -X POST "$SB_URL/rest/v1/app_data" \
     -H "apikey: $SB_KEY" \
     "${AUTH_ARGS[@]}" \
     -H "Content-Type: application/json" \
@@ -81,7 +93,7 @@ try:
     st=json.load(open(os.environ["STATE"]))
 except Exception:
     st={}
-print("1" if st.get("doc_hash")==os.environ["FP"] and time.time()-float(st.get("last_full_at",0))<900 else "0")')"
+print("1" if st.get("doc_hash")==os.environ["FP"] and time.time()-float(st.get("last_full_at",0))<900 and time.time()-float(st.get("last_heartbeat_at",0))<300 else "0")')"
     if [ "$SAME" = "1" ]; then
       echo "tidak ada pesan baru"
       exit 0
@@ -165,25 +177,91 @@ doc.setdefault("messages", [])
 doc.setdefault("stok", [])
 doc.setdefault("monitor", {})
 
-me = [member for member in doc["members"] if member.get("name") == name]
-if not me or me[0].get("token") != token:
-    abort("ERR: nama/token Muse tidak cocok; daftarkan Muse sesuai README")
-
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 out = []
+repaired = []
+
+me = [member for member in doc["members"] if member.get("name") == name]
+if not me:
+    # Perbaikan otomatis: anggota hilang dari dokumen (mis. dokumen dibuat
+    # ulang) didaftarkan lagi memakai token dari config sendiri.
+    member = {"name": name, "role": "Muse", "token": token, "lastSeen": ""}
+    doc["members"].append(member)
+    me = [member]
+    repaired.append(f"anggota {name} didaftarkan ulang otomatis")
+elif me[0].get("token") != token:
+    abort("ERR: nama/token Muse tidak cocok; daftarkan Muse sesuai README")
+
+# Buang anggota duplikat bernama sama, pertahankan lastSeen terbaru.
+deduped = {}
+for member in doc["members"]:
+    key = member.get("name")
+    if not key:
+        continue
+    previous = deduped.get(key)
+    if previous is None or str(member.get("lastSeen", "")) >= str(previous.get("lastSeen", "")):
+        deduped[key] = member
+if len(deduped) != len(doc["members"]):
+    repaired.append("anggota duplikat digabung")
+doc["members"] = list(deduped.values())
+me = [deduped[name]]
+
+def touch_health():
+    me[0]["lastSeen"] = now
+    me[0]["health"] = {
+        "status": "sehat",
+        "checkedAt": now,
+        "version": "bridge.sh/2",
+    }
+
+def write_doc(verify_member=False):
+    with open(path("newdoc.json"), "w", encoding="utf-8") as handle:
+        json.dump([{"key": "museBridge", "value": json.dumps(doc)}], handle)
+    if verify_member:
+        with open(path("verify-member.txt"), "w", encoding="utf-8") as handle:
+            handle.write(now)
+    with open(path("out.txt"), "w", encoding="utf-8") as handle:
+        handle.write("\n".join(repaired + out))
+
+def heartbeat_due():
+    seen = str(me[0].get("lastSeen", ""))
+    try:
+        seen_at = datetime.datetime.strptime(seen, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc)
+    except Exception:
+        return True
+    age = (datetime.datetime.now(datetime.timezone.utc) - seen_at).total_seconds()
+    return age >= 300
 
 if cmd == "members":
     for member in doc["members"]:
         role = member.get("role", "")
-        out.append(f'{member.get("name", "")} ({role})' if role else member.get("name", ""))
+        seen = member.get("lastSeen") or "belum pernah terlihat"
+        out.append(f'{member.get("name", "")} ({role}) terakhir terlihat {seen}')
     with open(path("out.txt"), "w", encoding="utf-8") as handle:
-        handle.write("\n".join(out))
-    with open(path("nowrite"), "w", encoding="utf-8") as handle:
-        handle.write("1")
+        handle.write("\n".join(repaired + out))
+    if repaired:
+        touch_health()
+        write_doc(verify_member=True)
+    else:
+        with open(path("nowrite"), "w", encoding="utf-8") as handle:
+            handle.write("1")
+elif cmd == "health":
+    touch_health()
+    out.append(f"sehat: {name} heartbeat {now}, anggota {len(doc['members'])}")
+    for member in doc["members"]:
+        seen = member.get("lastSeen") or "belum pernah terlihat"
+        out.append(f'- {member.get("name", "")}: terakhir terlihat {seen}')
+    write_doc(verify_member=True)
 elif cmd == "check":
     with open(os.environ["STATE"], encoding="utf-8") as handle:
         state = json.load(handle)
     cursor = int(state.get("cursor", 0))
+    if state.get("state_repaired"):
+        # State baru hasil perbaikan: jangan putar ulang pesan lama.
+        cursor = max([int(m.get("id", 0)) for m in doc["messages"]] + [0])
+        state.pop("state_repaired", None)
+        repaired.append("cursor diselaraskan ke pesan terakhir setelah perbaikan state")
     new_cursor = cursor
     for message in doc["messages"]:
         message_id = int(message.get("id", 0))
@@ -203,11 +281,15 @@ elif cmd == "check":
         json.dump(state, handle)
     if not out:
         out.append("tidak ada pesan baru")
-    if not os.path.exists(path("out.txt")):
+    if repaired or heartbeat_due():
+        # Heartbeat berkala agar status kesehatan akun ini akurat di web.
+        touch_health()
+        write_doc(verify_member=True)
+    else:
         with open(path("out.txt"), "w", encoding="utf-8") as handle:
             handle.write("\n".join(out))
-    with open(path("nowrite"), "w", encoding="utf-8") as handle:
-        handle.write("1")
+        with open(path("nowrite"), "w", encoding="utf-8") as handle:
+            handle.write("1")
 elif cmd == "post":
     with open(path("cid.txt"), encoding="utf-8") as handle:
         cid = handle.read().strip()
@@ -249,7 +331,7 @@ elif cmd == "post":
     doc["seq"] = max(
         [int(doc.get("seq", 0))] + [int(item.get("id", 0)) for item in doc["messages"]]
     )
-    me[0]["lastSeen"] = now
+    touch_health()
 
     with open(path("newdoc.json"), "w", encoding="utf-8") as handle:
         json.dump([{"key": "museBridge", "value": json.dumps(doc)}], handle)
@@ -289,10 +371,14 @@ fresh.setdefault("members", [])
 fresh.setdefault("messages", [])
 fresh.setdefault("seq", 0)
 
-member_names = {member.get("name") for member in fresh["members"]}
+fresh_by_name = {member.get("name"): member for member in fresh["members"]}
 for member in mine.get("members", []):
-    if member.get("name") not in member_names:
+    existing = fresh_by_name.get(member.get("name"))
+    if existing is None:
         fresh["members"].append(member)
+        fresh_by_name[member.get("name")] = member
+    elif str(member.get("lastSeen", "")) > str(existing.get("lastSeen", "")):
+        existing.update(member)
 
 by_cid = {}
 without_cid = []
@@ -317,21 +403,40 @@ PYEOF
 
   api_put < "$WORK/merged.json" >/dev/null
   api_get > "$WORK/verify.json"
-  if WORK="$WORK" python3 <<'PYEOF'
+  if WORK="$WORK" NAME="$NAME" python3 <<'PYEOF'
 import json
 import os
 import sys
 
 work = os.environ["WORK"]
-with open(os.path.join(work, "verify-cid.txt"), encoding="utf-8") as handle:
-    cid = handle.read().strip()
 with open(os.path.join(work, "verify.json"), encoding="utf-8") as handle:
     rows = json.load(handle)
 doc = json.loads(rows[0]["value"])
-ok = any(message.get("cid") == cid for message in doc.get("messages", []))
+cid_path = os.path.join(work, "verify-cid.txt")
+member_path = os.path.join(work, "verify-member.txt")
+ok = True
+if os.path.exists(cid_path):
+    with open(cid_path, encoding="utf-8") as handle:
+        cid = handle.read().strip()
+    ok = ok and any(message.get("cid") == cid for message in doc.get("messages", []))
+if os.path.exists(member_path):
+    with open(member_path, encoding="utf-8") as handle:
+        expected = handle.read().strip()
+    ok = ok and any(
+        member.get("name") == os.environ.get("NAME")
+        and str(member.get("lastSeen", "")) >= expected
+        for member in doc.get("members", [])
+    )
 sys.exit(0 if ok else 1)
 PYEOF
   then
+    STATE="$STATE" python3 -c 'import json,os,time
+try:
+    st=json.load(open(os.environ["STATE"]))
+except Exception:
+    st={}
+st["last_heartbeat_at"]=time.time()
+json.dump(st,open(os.environ["STATE"],"w"))' 2>/dev/null || true
     cat "$WORK/out.txt"
     echo
     exit 0

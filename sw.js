@@ -10,7 +10,7 @@
  *   baru offline.html.
  * Versi cache HARUS dinaikkan tiap kali app shell berubah.
  */
-const CACHE_NAME = "muse-talk-v1";
+const CACHE_NAME = "muse-talk-v2";
 const FONT_CACHE = "muse-talk-fonts-v1";
 const APP_SHELL = [
   "./",
@@ -50,7 +50,9 @@ self.addEventListener("message", (event) => {
 });
 
 function isSupabase(url) {
-  return url.hostname.endsWith(".supabase.co");
+  // Termasuk Supabase self-hosted/proxy same-origin: data REST tidak
+  // boleh masuk cache app shell, kalau tidak bacaan verifikasi basi.
+  return url.hostname.endsWith(".supabase.co") || url.pathname.includes("/rest/v1/");
 }
 
 function isGoogleFont(url) {

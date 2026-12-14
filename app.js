@@ -71,6 +71,20 @@ let unreadBoundaryReady = false;
 let lastSeenWriteAt = 0;
 let notificationsEnabled = localStorage.getItem(NOTIFICATION_KEY) === "on";
 
+/* ---- v2: navigasi, tombol @akun, kesehatan & perbaikan otomatis ---- */
+const AUTO_REPAIR_KEY = "musetalk-bridge-auto-repair";
+const REPAIR_LOG_KEY = "musetalk-bridge-repair-log";
+const AUTO_PING_KEY = "musetalk-bridge-auto-ping";
+const POLL_VISIBLE_MS = 6000;
+const POLL_HIDDEN_MS = 30000;
+const HEALTH_SLOW_MS = 15 * 60 * 1000;
+const HEALTH_OFFLINE_MS = 60 * 60 * 1000;
+const AUTO_PING_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+let currentView = "chat";
+let connectionState = { online: true, failures: 0, latencyMs: null, lastOkAt: 0 };
+let autoRepairEnabled = localStorage.getItem(AUTO_REPAIR_KEY) !== "off";
+let repairInFlight = false;
+
 function loadConfig() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -250,7 +264,9 @@ async function fetchFingerprint() {
 }
 
 async function fetchDoc() {
+  const startedAt = performance.now();
   const hash = await fetchFingerprint();
+  connectionState.latencyMs = Math.round(performance.now() - startedAt);
   if (hash && hash === cachedDocHash && cachedDocJson) {
     return JSON.parse(cachedDocJson);
   }
@@ -614,7 +630,12 @@ function render(doc) {
   for (const member of members) {
     const presence = presenceLabel(member);
     const item = document.createElement("li");
-    item.className = "member-item";
+    const memberButton = document.createElement("button");
+    memberButton.type = "button";
+    memberButton.className = "member-item member-button";
+    memberButton.title = `Panggil @${member.name}`;
+    memberButton.setAttribute("aria-label", `Panggil @${member.name} di chat`);
+    memberButton.addEventListener("click", () => callAccount(member.name));
     const avatarWrap = document.createElement("span");
     avatarWrap.className = "member-avatar-wrap";
     avatarWrap.append(avatar(member.name, 28));
@@ -631,7 +652,8 @@ function render(doc) {
     stateLine.className = "member-state-line";
     stateLine.textContent = presence.text;
     info.append(nameLine, stateLine);
-    item.append(avatarWrap, info);
+    memberButton.append(avatarWrap, info);
+    item.append(memberButton);
     membersList.append(item);
   }
   if (members.length === 0) {
@@ -739,6 +761,7 @@ function render(doc) {
   else chatViewport.scrollTop = previousScrollTop;
   rememberRead(currentMessages);
   renderSearchResults();
+  renderBridgeV2();
 }
 
 function setReplyTo(message) {
@@ -984,36 +1007,61 @@ async function connectAndRender() {
   render(doc);
 }
 
+function scheduleRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  if (!config || chatSection.hidden) return;
+  // Perbaikan otomatis koneksi: gagal beruntun = jeda membesar (backoff),
+  // tab tersembunyi = polling melambat agar hemat baterai & egress.
+  const backoff = connectionState.failures
+    ? Math.min(30000, 2000 * 2 ** Math.min(connectionState.failures, 4))
+    : 0;
+  const delay = backoff || (document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
+  refreshTimer = setTimeout(() => refresh(false), delay);
+}
+
 async function refresh(showStatus) {
-  if (!config || busy) return;
+  if (!config || busy) { scheduleRefresh(); return; }
   busy = true;
   let renderedDoc = null;
   try {
-    setError("");
     const doc = await fetchDoc();
     renderedDoc = doc || await writeWithRetry(null);
+    if (connectionState.failures > 0) {
+      logRepair(`Koneksi pulih setelah ${connectionState.failures}x gagal.`);
+    }
+    connectionState = { ...connectionState, online: true, failures: 0, lastOkAt: Date.now() };
+    setError("");
     render(renderedDoc);
     if (showStatus) setStatus("Pesan sudah dimuat ulang.");
   } catch (error) {
-    setError(error.message);
+    connectionState = {
+      ...connectionState,
+      online: false,
+      failures: connectionState.failures + 1
+    };
+    if (showStatus || connectionState.failures === 1) setError(error.message);
+    renderConnectionState();
   } finally {
     busy = false;
+    scheduleRefresh();
   }
-  if (renderedDoc) await maybeTouchLastSeen(renderedDoc);
+  if (renderedDoc) {
+    await maybeTouchLastSeen(renderedDoc);
+    maybeAutoRepair(renderedDoc);
+  }
 }
 
 function showChat() {
   setupSection.hidden = true;
   chatSection.hidden = false;
   identity.textContent = `Masuk sebagai ${config.name}`;
-  if (refreshTimer) clearInterval(refreshTimer);
-  refreshTimer = setInterval(() => refresh(false), 12000);
+  scheduleRefresh();
 }
 
 function showSetup() {
   chatSection.hidden = true;
   setupSection.hidden = false;
-  if (refreshTimer) clearInterval(refreshTimer);
+  if (refreshTimer) clearTimeout(refreshTimer);
   logoutBtn.hidden = !config;
   if (config) {
     nameInput.value = config.name;
@@ -1305,10 +1353,516 @@ renameForm.addEventListener("submit", async (event) => {
   }
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && config && currentDoc) {
-    render(currentDoc);
-    maybeTouchLastSeen(currentDoc);
+  if (!document.hidden && config) {
+    if (currentDoc) {
+      render(currentDoc);
+      maybeTouchLastSeen(currentDoc);
+    }
+    refresh(false);
+  } else {
+    scheduleRefresh();
   }
+});
+
+/* ---- v2: tombol @akun, daftar akun, kesehatan, perbaikan otomatis ---- */
+function dedupedMembers() {
+  const byName = new Map();
+  for (const member of currentMembers) {
+    const previous = byName.get(member.name);
+    const seen = Date.parse(member.lastSeen || "") || 0;
+    const previousSeen = previous ? Date.parse(previous.lastSeen || "") || 0 : -1;
+    if (!previous || seen >= previousSeen) byName.set(member.name, member);
+  }
+  return [...byName.values()];
+}
+
+function healthOf(member) {
+  const seen = Date.parse(member.lastSeen || "");
+  const isSelf = Boolean(config && member.name === config.name);
+  const lastMessage = currentMessages
+    .filter((message) => message.from === member.name && message.ts)
+    .reduce((latest, message) => Math.max(latest, Date.parse(message.ts) || 0), 0);
+  if (isSelf && connectionState.online) {
+    return { level: "sehat", label: "Sehat", ageMs: 0, lastMessage };
+  }
+  if (!Number.isFinite(seen)) {
+    return { level: "baru", label: "Belum aktif", ageMs: null, lastMessage };
+  }
+  const ageMs = Math.max(0, Date.now() - seen);
+  if (ageMs <= HEALTH_SLOW_MS) return { level: "sehat", label: "Sehat", ageMs, lastMessage };
+  if (ageMs <= HEALTH_OFFLINE_MS) return { level: "lambat", label: "Lambat", ageMs, lastMessage };
+  return { level: "offline", label: "Offline", ageMs, lastMessage };
+}
+
+function ageText(ageMs) {
+  if (ageMs === null || ageMs === undefined) return "belum pernah terlihat";
+  const minutes = Math.floor(ageMs / 60000);
+  if (minutes < 1) return "baru saja";
+  if (minutes < 60) return `${minutes} mnt lalu`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} jam lalu`;
+  return `${Math.floor(minutes / 1440)} hari lalu`;
+}
+
+function sortedMembers() {
+  const rank = { sehat: 0, lambat: 1, baru: 2, offline: 3 };
+  return dedupedMembers().sort((a, b) => {
+    const diff = rank[healthOf(a).level] - rank[healthOf(b).level];
+    return diff || a.name.localeCompare(b.name, "id-ID");
+  });
+}
+
+function switchView(view) {
+  currentView = view;
+  document.getElementById("main-content").hidden = view !== "chat";
+  document.querySelector(".composer-dock").hidden = view !== "chat";
+  document.getElementById("view-accounts").hidden = view !== "accounts";
+  document.getElementById("view-health").hidden = view !== "health";
+  for (const button of document.querySelectorAll(".view-nav")) {
+    const active = button.dataset.view === view;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  closeDrawer();
+  if (view === "chat") chatViewport.scrollTop = chatViewport.scrollHeight;
+}
+
+/* Tombol akun: sisipkan @namaakun di posisi kursor composer. */
+function callAccount(name) {
+  switchView("chat");
+  const token = `@${name} `;
+  const start = messageInput.selectionStart ?? messageInput.value.length;
+  const end = messageInput.selectionEnd ?? messageInput.value.length;
+  const before = messageInput.value.slice(0, start);
+  const after = messageInput.value.slice(end);
+  const prefix = before && !/\s$/.test(before) ? " " : "";
+  messageInput.value = `${before}${prefix}${token}${after}`;
+  const cursor = (before + prefix + token).length;
+  messageInput.focus();
+  messageInput.setSelectionRange(cursor, cursor);
+  updateMentionPopover();
+}
+
+function statusPill(health) {
+  const pill = document.createElement("span");
+  pill.className = `status-pill status-${health.level}`;
+  pill.textContent = health.label;
+  return pill;
+}
+
+function renderAccountChips() {
+  const wrap = document.getElementById("account-chips");
+  if (!wrap) return;
+  wrap.replaceChildren();
+  const all = document.createElement("button");
+  all.type = "button";
+  all.className = "account-chip account-chip-all";
+  all.textContent = "@Semua";
+  all.addEventListener("click", () => callAccount("Semua"));
+  wrap.append(all);
+  for (const member of sortedMembers()) {
+    if (config && member.name === config.name) continue;
+    const health = healthOf(member);
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "account-chip";
+    chip.title = `Panggil @${member.name} · ${health.label} · ${ageText(health.ageMs)}`;
+    const dot = document.createElement("span");
+    dot.className = `presence-dot health-dot-${health.level}`;
+    const label = document.createElement("span");
+    label.textContent = `@${member.name}`;
+    chip.append(dot, label);
+    chip.addEventListener("click", () => callAccount(member.name));
+    wrap.append(chip);
+  }
+}
+
+function renderAccounts() {
+  const grid = document.getElementById("account-grid");
+  if (!grid) return;
+  const query = (document.getElementById("account-search").value || "")
+    .trim().toLocaleLowerCase("id-ID");
+  const members = sortedMembers().filter((member) =>
+    !query || member.name.toLocaleLowerCase("id-ID").includes(query));
+  grid.replaceChildren();
+  document.getElementById("account-empty").hidden = members.length > 0;
+  for (const member of members) {
+    const health = healthOf(member);
+    const card = document.createElement("article");
+    card.className = "account-card";
+    const head = document.createElement("div");
+    head.className = "account-card-head";
+    head.append(avatar(member.name, 40));
+    const info = document.createElement("div");
+    info.className = "member-info";
+    const nameLine = document.createElement("div");
+    nameLine.className = "member-name-line";
+    nameLine.textContent = member.name;
+    const stateLine = document.createElement("div");
+    stateLine.className = "member-state-line";
+    stateLine.textContent = `${member.role || "Anggota"} · terlihat ${ageText(health.ageMs)}`;
+    info.append(nameLine, stateLine);
+    head.append(info, statusPill(health));
+    const actions = document.createElement("div");
+    actions.className = "account-card-actions";
+    const call = document.createElement("button");
+    call.type = "button";
+    call.className = "login-submit btn-inline";
+    call.textContent = `@${member.name}`;
+    call.addEventListener("click", () => callAccount(member.name));
+    const healthBtn = document.createElement("button");
+    healthBtn.type = "button";
+    healthBtn.className = "btn-secondary";
+    healthBtn.textContent = "Kesehatan";
+    healthBtn.addEventListener("click", () => switchView("health"));
+    actions.append(call, healthBtn);
+    if (health.level === "offline" || health.level === "baru") {
+      const repair = document.createElement("button");
+      repair.type = "button";
+      repair.className = "btn-secondary btn-repair";
+      repair.textContent = "Perbaiki";
+      repair.addEventListener("click", () => repairAccount(member.name));
+      actions.append(repair);
+    }
+    card.append(head, actions);
+    grid.append(card);
+  }
+}
+
+function renderHealth() {
+  const list = document.getElementById("health-list");
+  const summary = document.getElementById("health-summary");
+  if (!list || !summary) return;
+  const members = sortedMembers();
+  const counts = { sehat: 0, lambat: 0, offline: 0, baru: 0 };
+  for (const member of members) counts[healthOf(member).level] += 1;
+  const docKb = currentDoc ? Math.round(JSON.stringify(currentDoc).length / 1024) : 0;
+  const cards = [
+    ["Total akun", String(members.length)],
+    ["Sehat", String(counts.sehat)],
+    ["Bermasalah", String(counts.lambat + counts.offline + counts.baru)],
+    ["Koneksi web", connectionState.online
+      ? `Online${connectionState.latencyMs !== null ? ` · ${connectionState.latencyMs} ms` : ""}`
+      : `Gagal ${connectionState.failures}x, sambung ulang otomatis`],
+    ["Dokumen bridge", `${docKb} KB${docKb > 8192 ? " · mendekati batas 16 MB" : ""}`]
+  ];
+  summary.replaceChildren();
+  for (const [label, value] of cards) {
+    const card = document.createElement("div");
+    card.className = "health-summary-card";
+    const valueEl = document.createElement("strong");
+    valueEl.textContent = value;
+    const labelEl = document.createElement("span");
+    labelEl.textContent = label;
+    card.append(valueEl, labelEl);
+    summary.append(card);
+  }
+
+  list.replaceChildren();
+  for (const member of members) {
+    const health = healthOf(member);
+    const row = document.createElement("article");
+    row.className = `health-row health-row-${health.level}`;
+    const head = document.createElement("div");
+    head.className = "account-card-head";
+    head.append(avatar(member.name, 36));
+    const info = document.createElement("div");
+    info.className = "member-info";
+    const nameLine = document.createElement("div");
+    nameLine.className = "member-name-line";
+    nameLine.textContent = `${member.name} · ${member.role || "Anggota"}`;
+    const detail = document.createElement("div");
+    detail.className = "member-state-line";
+    const heartbeat = member.health && member.health.checkedAt
+      ? ` · heartbeat ${ageText(Date.now() - (Date.parse(member.health.checkedAt) || Date.now()))}`
+      : "";
+    const lastMsg = health.lastMessage
+      ? ` · pesan terakhir ${ageText(Date.now() - health.lastMessage)}`
+      : " · belum pernah kirim pesan";
+    detail.textContent = `Terlihat ${ageText(health.ageMs)}${heartbeat}${lastMsg}`;
+    info.append(nameLine, detail);
+    head.append(info, statusPill(health));
+    const actions = document.createElement("div");
+    actions.className = "account-card-actions";
+    const call = document.createElement("button");
+    call.type = "button";
+    call.className = "btn-secondary";
+    call.textContent = `Panggil @${member.name}`;
+    call.addEventListener("click", () => callAccount(member.name));
+    actions.append(call);
+    if (health.level !== "sehat") {
+      const repair = document.createElement("button");
+      repair.type = "button";
+      repair.className = "login-submit btn-inline";
+      repair.textContent = "Perbaiki Sekarang";
+      repair.addEventListener("click", () => repairAccount(member.name));
+      actions.append(repair);
+    }
+    row.append(head, actions);
+    list.append(row);
+  }
+  renderRepairLog();
+
+  const problems = counts.lambat + counts.offline + counts.baru;
+  for (const id of ["nav-health-badge", "bottom-health-badge"]) {
+    const badge = document.getElementById(id);
+    if (badge) { badge.hidden = problems === 0; badge.textContent = String(problems); }
+  }
+  const accountsBadge = document.getElementById("nav-accounts-badge");
+  if (accountsBadge) {
+    accountsBadge.hidden = members.length === 0;
+    accountsBadge.textContent = String(members.length);
+  }
+}
+
+function renderConnectionState() {
+  const live = document.getElementById("refresh");
+  const banner = document.getElementById("connection-banner");
+  if (live) {
+    live.textContent = connectionState.online ? "LIVE" : "OFFLINE";
+    live.classList.toggle("live-tag-offline", !connectionState.online);
+  }
+  if (banner) {
+    banner.hidden = connectionState.online;
+    if (!connectionState.online) {
+      document.getElementById("connection-banner-text").textContent =
+        `Koneksi bermasalah (${connectionState.failures}x gagal). Menyambung ulang otomatis...`;
+    }
+  }
+}
+
+function renderBridgeV2() {
+  renderAccountChips();
+  renderAccounts();
+  renderHealth();
+  renderConnectionState();
+}
+
+function repairLogEntries() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(REPAIR_LOG_KEY) || "[]");
+    return Array.isArray(entries) ? entries : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function logRepair(text) {
+  const entries = [{ ts: new Date().toISOString(), text }, ...repairLogEntries()].slice(0, 30);
+  localStorage.setItem(REPAIR_LOG_KEY, JSON.stringify(entries));
+  renderRepairLog();
+}
+
+function renderRepairLog() {
+  const list = document.getElementById("repair-log");
+  if (!list) return;
+  const entries = repairLogEntries();
+  list.replaceChildren();
+  if (!entries.length) {
+    const item = document.createElement("li");
+    item.textContent = "Belum ada perbaikan otomatis tercatat di browser ini.";
+    list.append(item);
+    return;
+  }
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    item.textContent = `${formatTime(entry.ts)} · ${entry.text}`;
+    list.append(item);
+  }
+}
+
+async function sendBridgeMessage(text, mentions) {
+  const random = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0");
+  const message = {
+    id: 0,
+    from: config.name,
+    to: "semua",
+    kind: "chat",
+    room: "umum",
+    text,
+    ts: new Date().toISOString(),
+    cid: `${config.name}-${Date.now()}-${random}`,
+    mentions
+  };
+  const doc = await writeWithRetry({ message });
+  render(doc);
+  return doc;
+}
+
+/* Perbaikan satu akun: akun sendiri disegarkan presence-nya, akun lain
+   dipanggil dengan ping kesehatan agar bridge-nya bangun dan membalas. */
+async function repairAccount(name) {
+  if (!config || busy || repairInFlight) return;
+  if (name === config.name) {
+    await refresh(true);
+    logRepair(`Presence akun sendiri (${name}) disegarkan.`);
+    return;
+  }
+  repairInFlight = true;
+  busy = true;
+  // Catat dulu sebelum kirim: reload service worker di tengah jalan
+  // tidak boleh menghilangkan jejak perbaikan.
+  logRepair(`Ping perbaikan dikirim ke @${name}.`);
+  try {
+    await sendBridgeMessage(
+      `@${name} cek kesehatan bridge kamu sekarang: jalankan bridge.sh health, ` +
+      `pastikan jadwal bridge.sh check berkala aktif, lalu balas statusmu di ruangan ini.`,
+      [name]
+    );
+    setStatus(`Ping perbaikan terkirim ke @${name}.`);
+  } catch (error) {
+    logRepair(`Ping perbaikan ke @${name} gagal: ${error.message}`);
+    setError(error.message);
+  } finally {
+    busy = false;
+    repairInFlight = false;
+  }
+}
+
+/* Perbaikan otomatis: gabung anggota duplikat + ping akun Muse offline
+   (maks. 1x per 6 jam per akun, hanya saat tab terlihat). */
+async function maybeAutoRepair(doc) {
+  if (!autoRepairEnabled || repairInFlight || busy || document.hidden) return;
+  const names = normalizeDoc(doc).members.map((member) => member && member.name).filter(Boolean);
+  const hasDuplicate = new Set(names).size !== names.length;
+  if (hasDuplicate) {
+    repairInFlight = true;
+    busy = true;
+    try {
+      const merged = await writeWithRetry({
+        apply(docToUpdate) {
+          docToUpdate.members = unionMembers(docToUpdate.members);
+        },
+        verify(docToCheck) {
+          const checkNames = normalizeDoc(docToCheck).members
+            .map((member) => member && member.name).filter(Boolean);
+          return new Set(checkNames).size === checkNames.length;
+        }
+      });
+      render(merged);
+      logRepair("Anggota duplikat digabung otomatis.");
+    } catch (_) {
+      /* Dicoba lagi pada polling berikutnya. */
+    } finally {
+      busy = false;
+      repairInFlight = false;
+    }
+    return;
+  }
+
+  let pingMap = {};
+  try { pingMap = JSON.parse(localStorage.getItem(AUTO_PING_KEY) || "{}"); } catch (_) { pingMap = {}; }
+  const target = sortedMembers().find((member) =>
+    member.name !== config.name &&
+    String(member.role || "").toLocaleLowerCase("id-ID") === "muse" &&
+    healthOf(member).level === "offline" &&
+    Date.now() - (Number(pingMap[member.name]) || 0) >= AUTO_PING_COOLDOWN_MS);
+  if (!target) return;
+  pingMap[target.name] = Date.now();
+  localStorage.setItem(AUTO_PING_KEY, JSON.stringify(pingMap));
+  await repairAccount(target.name);
+}
+
+/* ---- Tambah akun: token acak + SQL + config siap salin ---- */
+function sqlEscape(value) {
+  return value.replace(/'/g, "''");
+}
+
+function generateAccountInstall() {
+  const name = document.getElementById("new-account-name").value.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$/.test(name)) {
+    setError("Nama akun hanya boleh huruf, angka, spasi, titik, strip, atau garis bawah.");
+    return;
+  }
+  if (dedupedMembers().some((member) =>
+    member.name.toLocaleLowerCase("id-ID") === name.toLocaleLowerCase("id-ID"))) {
+    setError(`Akun ${name} sudah terdaftar di ruangan ini.`);
+    return;
+  }
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  const token = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  document.getElementById("add-account-sql").value =
+`update public.app_data
+set value = (
+  value::jsonb || jsonb_build_object(
+    'members',
+    (value::jsonb -> 'members') || jsonb_build_array(
+      jsonb_build_object(
+        'name', '${sqlEscape(name)}',
+        'role', 'Muse',
+        'token', '${token}',
+        'lastSeen', ''
+      )
+    )
+  )
+)::text
+where key = 'museBridge';`;
+  document.getElementById("add-account-config").value =
+`SB_URL="${config ? config.url : "https://ISI-PROYEK-KAMU.supabase.co"}"
+SB_KEY="ISI_KUNCI_ANON_KAMU"
+NAME="${name}"
+TOKEN="${token}"`;
+  document.getElementById("add-account-output").hidden = false;
+  setStatus(`Kode pasang akun ${name} dibuat. Salin sekarang, token tidak disimpan di web.`);
+}
+
+async function copyTextFrom(id) {
+  const field = document.getElementById(id);
+  field.select();
+  try {
+    await navigator.clipboard.writeText(field.value);
+    setStatus("Disalin ke clipboard.");
+  } catch (_) {
+    document.execCommand("copy");
+    setStatus("Disalin ke clipboard.");
+  }
+}
+
+for (const button of document.querySelectorAll(".view-nav")) {
+  button.addEventListener("click", () => switchView(button.dataset.view));
+}
+document.getElementById("bottom-search").addEventListener("click", () => {
+  switchView("chat");
+  if (searchPanel.hidden) searchToggle.click();
+});
+document.getElementById("account-search").addEventListener("input", renderAccounts);
+document.getElementById("health-refresh").addEventListener("click", () => refresh(true));
+document.getElementById("connection-retry").addEventListener("click", () => {
+  connectionState.failures = 0;
+  refresh(true);
+});
+const autoRepairToggle = document.getElementById("auto-repair");
+autoRepairToggle.checked = autoRepairEnabled;
+autoRepairToggle.addEventListener("change", () => {
+  autoRepairEnabled = autoRepairToggle.checked;
+  localStorage.setItem(AUTO_REPAIR_KEY, autoRepairEnabled ? "on" : "off");
+  setStatus(autoRepairEnabled
+    ? "Perbaikan otomatis aktif."
+    : "Perbaikan otomatis dimatikan. Tombol Perbaiki manual tetap bisa dipakai.");
+  if (autoRepairEnabled && currentDoc) maybeAutoRepair(currentDoc);
+});
+const addAccountModal = document.getElementById("add-account-modal");
+document.getElementById("add-account-open").addEventListener("click", () => {
+  addAccountModal.hidden = false;
+  document.getElementById("new-account-name").focus();
+});
+document.getElementById("add-account-close").addEventListener("click", () => {
+  addAccountModal.hidden = true;
+});
+addAccountModal.addEventListener("pointerdown", (event) => {
+  if (event.target === addAccountModal) addAccountModal.hidden = true;
+});
+document.getElementById("add-account-generate")
+  .addEventListener("click", generateAccountInstall);
+document.getElementById("copy-account-sql")
+  .addEventListener("click", () => copyTextFrom("add-account-sql"));
+document.getElementById("copy-account-config")
+  .addEventListener("click", () => copyTextFrom("add-account-config"));
+window.addEventListener("online", () => { connectionState.failures = 0; refresh(false); });
+window.addEventListener("offline", () => {
+  connectionState = { ...connectionState, online: false };
+  renderConnectionState();
 });
 
 /* ---- PWA: service worker, banner install, panduan iOS ---- */

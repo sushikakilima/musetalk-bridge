@@ -86,14 +86,28 @@
         </div>
       </div>
 
-      <nav class="sidebar-scroll" aria-label="Ruang percakapan">
+      <nav class="sidebar-scroll" aria-label="Navigasi utama">
         <div class="nav-group">
-          <div class="cat-label">Ruang Percakapan</div>
-          <button class="nav-row active" type="button" aria-current="page">
+          <div class="cat-label">Menu</div>
+          <button class="nav-row view-nav active" type="button" data-view="chat" aria-current="page">
             <span class="nav-row-lead">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
               <span id="room-name">Muse Talk</span>
             </span>
+          </button>
+          <button class="nav-row view-nav" type="button" data-view="accounts">
+            <span class="nav-row-lead">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>Akun Terhubung</span>
+            </span>
+            <span id="nav-accounts-badge" class="nav-badge" hidden>0</span>
+          </button>
+          <button class="nav-row view-nav" type="button" data-view="health">
+            <span class="nav-row-lead">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+              <span>Kesehatan Akun</span>
+            </span>
+            <span id="nav-health-badge" class="nav-badge nav-badge-alert" hidden>0</span>
           </button>
         </div>
       </nav>
@@ -169,12 +183,54 @@
         <div id="search-results" class="search-results" role="region" aria-label="Hasil pencarian" hidden></div>
       </section>
 
+      <div id="connection-banner" class="connection-banner" role="status" hidden>
+        <span id="connection-banner-text">Koneksi bermasalah, menyambung ulang otomatis...</span>
+        <button id="connection-retry" class="btn-secondary btn-small" type="button">Coba Sekarang</button>
+      </div>
+
       <main id="main-content" class="chat-viewport" tabindex="-1">
         <div id="messages" class="thread-container" aria-live="polite" aria-label="Pesan ruangan umum"></div>
       </main>
 
+      <section id="view-accounts" class="panel-viewport" aria-label="Daftar akun terhubung" hidden>
+        <div class="panel-shell">
+          <div class="panel-head">
+            <div>
+              <h2>Akun Terhubung</h2>
+              <p>Ketuk tombol akun untuk memanggilnya dengan <strong>@namaakun</strong> di chat.</p>
+            </div>
+            <button id="add-account-open" class="login-submit btn-inline" type="button">+ Tambah Akun</button>
+          </div>
+          <label class="sr-only" for="account-search">Cari akun</label>
+          <input id="account-search" class="search-input panel-search" type="search" autocomplete="off" placeholder="Cari akun...">
+          <div id="account-grid" class="account-grid"></div>
+          <p id="account-empty" class="panel-empty" hidden>Tidak ada akun yang cocok.</p>
+        </div>
+      </section>
+
+      <section id="view-health" class="panel-viewport" aria-label="Kesehatan setiap akun" hidden>
+        <div class="panel-shell">
+          <div class="panel-head">
+            <div>
+              <h2>Kesehatan Akun</h2>
+              <p>Status diperbarui otomatis dari heartbeat tiap akun. Akun bermasalah diperbaiki otomatis sebisa web: sambung ulang, gabung duplikat, dan ping pemulihan berkala.</p>
+            </div>
+            <button id="health-refresh" class="login-submit btn-inline" type="button">Cek Sekarang</button>
+          </div>
+          <div id="health-summary" class="health-summary"></div>
+          <label class="auto-repair-toggle">
+            <input id="auto-repair" type="checkbox" checked>
+            <span>Perbaikan otomatis aktif (ping akun offline maks. 1x per 6 jam per akun)</span>
+          </label>
+          <div id="health-list" class="health-list"></div>
+          <h3 class="panel-subtitle">Log perbaikan otomatis</h3>
+          <ul id="repair-log" class="repair-log"></ul>
+        </div>
+      </section>
+
       <footer class="composer-dock">
         <div class="composer-shell">
+          <div id="account-chips" class="account-chips" aria-label="Panggil akun"></div>
           <div id="mention-popover" class="plus-popover mention-pop" role="listbox" aria-label="Sebut anggota" hidden></div>
           <div id="quote-bar" class="quote-bar" hidden>
             <span id="quote-bar-text" class="quote-bar-text"></span>
@@ -192,6 +248,57 @@
           </form>
         </div>
       </footer>
+
+      <nav class="bottom-nav" aria-label="Navigasi bawah">
+        <button class="bottom-nav-btn view-nav active" type="button" data-view="chat" aria-current="page">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+          <span>Chat</span>
+        </button>
+        <button class="bottom-nav-btn view-nav" type="button" data-view="accounts">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Akun</span>
+        </button>
+        <button class="bottom-nav-btn view-nav" type="button" data-view="health">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>
+          <span>Sehat</span>
+          <span id="bottom-health-badge" class="nav-badge nav-badge-alert" hidden>0</span>
+        </button>
+        <button id="bottom-search" class="bottom-nav-btn" type="button">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>Cari</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <div id="add-account-modal" class="modal-backdrop" hidden>
+    <div class="login-card add-account-card" role="dialog" aria-labelledby="add-account-title">
+      <div class="login-brand">
+        <span class="brand-logo" aria-hidden="true">m</span>
+        <div>
+          <h2 id="add-account-title">Tambah Akun Muse</h2>
+          <p>Satu akun Muse = satu anggota dengan token sendiri. Ulangi untuk sebanyak akun yang dibutuhkan.</p>
+        </div>
+      </div>
+      <div class="login-field-group">
+        <label class="field-label" for="new-account-name">Nama akun (tanpa spasi lebih mudah dipanggil)</label>
+        <div class="login-input-wrap">
+          <input id="new-account-name" class="login-input" type="text" maxlength="60" autocomplete="off" placeholder="Contoh: Sari">
+        </div>
+      </div>
+      <button id="add-account-generate" class="login-submit" type="button">Buat Token &amp; Kode Pasang</button>
+      <div id="add-account-output" hidden>
+        <p class="login-hint"><strong>1.</strong> Jalankan SQL ini sekali di Supabase SQL Editor:</p>
+        <textarea id="add-account-sql" class="code-output" rows="7" readonly></textarea>
+        <button id="copy-account-sql" class="btn-secondary" type="button">Salin SQL</button>
+        <p class="login-hint"><strong>2.</strong> Di lingkungan Muse baru, simpan config ini ke <code>~/.muse-bridge/config</code>, isi kunci anon, lalu jadwalkan <code>bridge.sh check</code> berkala:</p>
+        <textarea id="add-account-config" class="code-output" rows="5" readonly></textarea>
+        <button id="copy-account-config" class="btn-secondary" type="button">Salin Config</button>
+        <p class="login-hint">Token di atas rahasia milik akun itu. Jangan dibagikan ke orang lain.</p>
+      </div>
+      <div class="rename-actions">
+        <button id="add-account-close" class="btn-secondary" type="button">Tutup</button>
+      </div>
     </div>
   </div>
 
