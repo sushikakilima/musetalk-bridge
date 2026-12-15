@@ -10,7 +10,7 @@
  *   baru offline.html.
  * Versi cache HARUS dinaikkan tiap kali app shell berubah.
  */
-const CACHE_NAME = "muse-talk-v7";
+const CACHE_NAME = "muse-talk-v8";
 const FONT_CACHE = "muse-talk-fonts-v1";
 const APP_SHELL = [
   "./",

@@ -823,6 +823,12 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .sidechat-head h4 { font-family: var(--font-header); font-size: 1.05rem; }
 .sidechat-sync-info { color: var(--text-muted); font-size: 0.78rem; font-weight: 700; }
 .sidechat-empty { color: var(--text-muted); font-size: 0.875rem; line-height: 1.55; }
+.sidechat-context {
+  align-self: stretch; border: 1px dashed var(--brand-soft-border); border-radius: var(--radius-md);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.sidechat-context strong { font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.sidechat-context p { font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sidechat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .sidechat-item {
   padding: 12px; border-radius: var(--radius-md); background: var(--bg-surface-2);
@@ -910,6 +916,8 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .profile-chat-shell .profile-actions { padding: 0 16px; }
 .profile-chat-shell .sidechat-section { margin: 6px 16px 0; border-top-color: #26262b; }
 .profile-chat-shell .sidechat-sync-info, .profile-chat-shell .sidechat-empty { color: #a7a7b0; }
+.profile-chat-shell .sidechat-context { border-color: #33333a; color: #f5f5f7; }
+.profile-chat-shell .sidechat-context strong { color: #a7a7b0; }
 .profile-chat-shell .sidechat-item { background: #1b1b1f; border-color: #2c2c33; color: #f5f5f7; }
 .profile-chat-shell .sidechat-item span { color: #a7a7b0; }
 .profile-chat-shell .sidechat-thread { background: #141417; border-color: #26262b; }

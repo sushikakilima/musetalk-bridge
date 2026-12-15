@@ -1876,6 +1876,7 @@ function sideChatsOf(member) {
       title: String(chat.title).slice(0, 120),
       status: String(chat.status || "").slice(0, 30),
       updatedAt: chat.updatedAt || "",
+      context: String(chat.context || "").slice(0, 2000),
       messages: (Array.isArray(chat.messages) ? chat.messages : [])
         .filter((message) => message && message.text)
         .slice(-30)
@@ -1974,7 +1975,8 @@ function renderSideChats(member) {
       const itemTitle = document.createElement("strong");
       itemTitle.textContent = chat.title;
       const itemMeta = document.createElement("span");
-      itemMeta.textContent = `${chat.status === "running" ? "Berjalan · " : ""}${chat.updatedAt ? ageText(Date.now() - (Date.parse(chat.updatedAt) || Date.now())) : ""}${last ? ` · ${last.text.slice(0, 70)}` : ""}`;
+      const preview = last ? last.text : chat.context;
+      itemMeta.textContent = `${chat.status === "running" ? "Berjalan · " : ""}${chat.updatedAt ? ageText(Date.now() - (Date.parse(chat.updatedAt) || Date.now())) : ""}${preview ? ` · ${preview.slice(0, 70)}` : ""}`;
       item.append(itemTitle, itemMeta);
       item.addEventListener("click", () => {
         selectedSideChatByMember[member.name] = chat.id;
@@ -1989,7 +1991,17 @@ function renderSideChats(member) {
       const thread = document.createElement("div");
       thread.className = "sidechat-thread";
       thread.setAttribute("aria-label", `Isi obrolan ${chat.title}`);
-      if (!chat.messages.length) {
+      if (chat.context) {
+        const ctx = document.createElement("div");
+        ctx.className = "sidechat-context";
+        const ctxLabel = document.createElement("strong");
+        ctxLabel.textContent = "Konteks terbaru";
+        const ctxBody = document.createElement("p");
+        ctxBody.textContent = chat.context;
+        ctx.append(ctxLabel, ctxBody);
+        thread.append(ctx);
+      }
+      if (!chat.messages.length && !chat.context) {
         const none = document.createElement("p");
         none.className = "sidechat-empty";
         none.textContent = "Belum ada pesan tersinkron di obrolan ini.";
