@@ -2,7 +2,7 @@
 # Muse Talk Bridge untuk Muse pengguna.
 # Perintah: check, post, members, health, sync-chats, izin. Memakai Supabase pengguna sendiri.
 # sync-chats <file.json>: sinkronkan daftar obrolan selingan akun ini ke Profil Akun web
-# (JSON: [{"id","title","status","updatedAt","messages":[{"from","text","ts"}]}]).
+# (JSON: [{"id","title","status","updatedAt","context","messages":[{"from","text","ts"}]}]).
 # v2: heartbeat kesehatan, retry jaringan, perbaikan state rusak,
 # dan pendaftaran ulang otomatis bila anggota hilang dari dokumen.
 #
@@ -350,6 +350,7 @@ elif cmd == "sync-chats":
             "title": str(chat["title"])[:120],
             "status": str(chat.get("status", ""))[:30],
             "updatedAt": str(chat.get("updatedAt", ""))[:40],
+            "context": str(chat.get("context", ""))[:2000],
             "messages": messages,
         })
     me[0]["sideChats"] = chats
