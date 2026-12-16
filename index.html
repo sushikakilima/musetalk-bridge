@@ -214,6 +214,12 @@
             </div>
             <button id="add-account-open" class="login-submit btn-inline" type="button">+ Tambah Akun</button>
           </div>
+          <div class="quota-head">
+            <h3>Panel Kuota</h3>
+            <p>Urutan berdasarkan sisa kuota terbaca. Akun yang belum terbaca tampil di bawah beserta alasannya — bukan angka nol.</p>
+          </div>
+          <div id="quota-grid" class="quota-grid" aria-label="Panel kuota akun"></div>
+          <p id="quota-empty" class="panel-empty" hidden>Metadata kuota belum ada. Pelapor kuota belum pernah menulis field workspace.</p>
           <label class="sr-only" for="account-search">Cari akun</label>
           <input id="account-search" class="search-input panel-search" type="search" autocomplete="off" placeholder="Cari akun...">
           <div id="account-grid" class="account-grid"></div>

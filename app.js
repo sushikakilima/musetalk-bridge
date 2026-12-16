@@ -1488,6 +1488,129 @@ function renderAccountChips() {
   }
 }
 
+/* ---- Panel kuota (Muse Talk Workspace Fase 1) ----
+   Membaca metadata workspace.accounts dari dokumen museBridge.
+   Hanya angka kuota + waktu baca + status; tidak ada cookie/token di sini. */
+const QUOTA_STATUS_LABEL = {
+  "terbaca": "Terbaca",
+  "belum-terbaca": "Belum terbaca",
+  "belum-login": "Belum login",
+  "terblokir-wilayah": "Terblokir wilayah",
+  "dipakai-pantauan-wa": "Dipakai pantauan WA",
+  "tidak-terjangkau": "Tidak terjangkau"
+};
+
+function quotaAccounts() {
+  const workspace = currentDoc && currentDoc.workspace;
+  const accounts = workspace && Array.isArray(workspace.accounts)
+    ? workspace.accounts.filter((a) => a && a.id && a.nama)
+    : [];
+  const score = (account) => {
+    const kuota = account.kuota;
+    if (!kuota) return -1;
+    if (typeof kuota.tambahan_token === "number") return kuota.tambahan_token;
+    if (typeof kuota.paket_persen_sisa === "number") return kuota.paket_persen_sisa;
+    return -1;
+  };
+  return accounts
+    .map((account) => ({ account, score: score(account) }))
+    .sort((a, b) => (b.score - a.score)
+      || a.account.nama.localeCompare(b.account.nama, "id-ID"));
+}
+
+function quotaAgeText(account) {
+  if (!account.dibaca_pada) return "belum terbaca";
+  const seen = Date.parse(account.dibaca_pada);
+  if (Number.isNaN(seen)) return "waktu baca tidak dikenal";
+  const ageMs = Date.now() - seen;
+  const stale = ageMs > 2 * 60 * 60 * 1000 ? " · data basi" : "";
+  return `dibaca ${ageText(ageMs)}${stale}`;
+}
+
+function renderQuota() {
+  const grid = document.getElementById("quota-grid");
+  if (!grid) return;
+  const ranked = quotaAccounts();
+  grid.replaceChildren();
+  document.getElementById("quota-empty").hidden = ranked.length > 0;
+  const bestScore = ranked.length && ranked[0].score >= 0 ? ranked[0].score : null;
+  for (const { account, score } of ranked) {
+    const kuota = account.kuota || null;
+    const card = document.createElement("article");
+    card.className = "quota-card" + (kuota ? "" : " quota-card-unread");
+    const head = document.createElement("div");
+    head.className = "quota-card-head";
+    const title = document.createElement("div");
+    title.className = "quota-card-title";
+    title.textContent = account.nama;
+    const kind = document.createElement("span");
+    kind.className = "quota-kind";
+    kind.textContent = `${account.jenis || "akun"} · ${account.host || "host tidak dikenal"}`;
+    head.append(title, kind);
+    if (bestScore !== null && score === bestScore) {
+      const badge = document.createElement("span");
+      badge.className = "quota-best";
+      badge.textContent = "Kuota terbanyak";
+      head.append(badge);
+    }
+    card.append(head);
+
+    if (kuota) {
+      const lines = [];
+      if (typeof kuota.paket_persen_sisa === "number") {
+        lines.push(`${kuota.paket_label || "Paket"}: sisa ${kuota.paket_persen_sisa}%`);
+      }
+      if (kuota.tambahan_label) {
+        lines.push(`Token tambahan: sisa ${kuota.tambahan_label}`);
+      } else if (typeof kuota.tambahan_token === "number") {
+        lines.push(`Token tambahan: sisa ${kuota.tambahan_token.toLocaleString("id-ID")} token`);
+      }
+      if (kuota.reset_pada) {
+        const reset = new Date(kuota.reset_pada);
+        if (!Number.isNaN(reset.getTime())) {
+          lines.push(`Reset ${reset.toLocaleString("id-ID", {
+            day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+          })}`);
+        }
+      }
+      if (typeof kuota.paket_persen_sisa === "number") {
+        const bar = document.createElement("div");
+        bar.className = "quota-bar";
+        const fill = document.createElement("div");
+        fill.className = "quota-bar-fill";
+        fill.style.width = `${Math.max(0, Math.min(100, kuota.paket_persen_sisa))}%`;
+        bar.append(fill);
+        card.append(bar);
+      }
+      for (const line of lines) {
+        const row = document.createElement("div");
+        row.className = "quota-line";
+        row.textContent = line;
+        card.append(row);
+      }
+    } else {
+      const row = document.createElement("div");
+      row.className = "quota-line quota-unread-line";
+      row.textContent = QUOTA_STATUS_LABEL[account.status] || "Belum terbaca";
+      card.append(row);
+      if (account.alasan) {
+        const reason = document.createElement("div");
+        reason.className = "quota-reason";
+        reason.textContent = account.alasan;
+        card.append(reason);
+      }
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "quota-foot";
+    foot.textContent = kuota
+      ? quotaAgeText(account) + (kuota.sumber ? ` · ${kuota.sumber}` : "")
+      : quotaAgeText(account);
+    card.append(foot);
+    grid.append(card);
+  }
+}
+
 function renderAccounts() {
   const grid = document.getElementById("account-grid");
   if (!grid) return;
@@ -2484,6 +2607,7 @@ async function decidePermission(request, decision, allowBtn, denyBtn) {
 function renderBridgeV2() {
   renderPermissions();
   renderAccountChips();
+  renderQuota();
   renderAccounts();
   renderProfiles();
   renderHealth();

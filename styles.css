@@ -680,6 +680,31 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: 0.45; }
 .account-card-head .member-info { flex: 1; min-width: 0; }
 .account-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .account-card-actions .btn-secondary { min-height: 44px; padding: 0 14px; font-size: 0.875rem; }
+.quota-head { margin: 4px 0 10px; }
+.quota-head h3 { font-family: var(--font-header); font-size: 1.05rem; letter-spacing: -0.01em; }
+.quota-head p { color: var(--text-muted); font-size: 0.82rem; max-width: 560px; }
+.quota-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.quota-card {
+  padding: 14px; border-radius: var(--radius-lg); background: var(--bg-surface);
+  border: 1px solid var(--glass-border); box-shadow: var(--shadow-glass);
+  display: flex; flex-direction: column; gap: 7px; min-width: 0;
+}
+.quota-card-unread { opacity: 0.82; }
+.quota-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.quota-card-title { font-weight: 800; }
+.quota-kind { color: var(--text-muted); font-size: 0.74rem; font-weight: 650; }
+.quota-best {
+  margin-left: auto; padding: 3px 10px; border-radius: var(--radius-full);
+  font-size: 0.72rem; font-weight: 800; border: 1px solid;
+  background: var(--status-ok-bg); color: var(--status-ok-fg); border-color: var(--status-ok-border);
+}
+.quota-bar { height: 8px; border-radius: var(--radius-full); background: var(--bg-surface-3); overflow: hidden; }
+.quota-bar-fill { height: 100%; border-radius: var(--radius-full); background: var(--status-ok-fg); }
+.quota-line { font-size: 0.875rem; font-weight: 650; }
+.quota-unread-line { color: var(--text-secondary); }
+.quota-reason { color: var(--text-muted); font-size: 0.8rem; }
+.quota-foot { color: var(--text-muted); font-size: 0.74rem; margin-top: auto; }
+@media (max-width: 640px) { .quota-grid { grid-template-columns: 1fr; } }
 .status-pill {
   flex: none; padding: 3px 10px; border-radius: var(--radius-full);
   font-size: 0.72rem; font-weight: 800; border: 1px solid;
