@@ -80,6 +80,41 @@ except Exception:
     print("")'
 }
 
+# Tahap 2 (20 Des 2026): presence terpisah + dual-write pesan ke tabel delta.
+api_presence_upsert() {
+  NAME="$NAME" python3 -c 'import json,os,datetime
+now=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+print(json.dumps([{"name":os.environ["NAME"],"last_seen":now,"health":{"status":"sehat","checkedAt":now,"version":"bridge.sh/3-tahap2"}}]))' \
+  | curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 -X POST "$SB_URL/rest/v1/bridge_presence" \
+    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" -H "Content-Type: application/json" \
+    -H "Prefer: resolution=merge-duplicates,return=minimal" --data-binary @-
+}
+api_presence_list() {
+  curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 \
+    "$SB_URL/rest/v1/bridge_presence?select=name,last_seen&order=name.asc" \
+    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}"
+}
+api_dual_insert() {
+  # $1 = file JSON baris bridge_messages; abaikan konflik cid (sudah ada).
+  curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 -X POST "$SB_URL/rest/v1/bridge_messages" \
+    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" -H "Content-Type: application/json" \
+    -H "Prefer: resolution=ignore-duplicates,return=minimal" --data-binary @"$1" >/dev/null 2>&1 || true
+}
+
+if [ "$cmd" = "health" ]; then
+  api_presence_upsert >/dev/null
+  api_presence_list | NAME="$NAME" python3 -c 'import json,os,sys,datetime
+now=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+try:
+    rows=json.load(sys.stdin)
+except Exception:
+    rows=[]
+print("sehat: %s heartbeat %s (presence terpisah), anggota %d" % (os.environ["NAME"], now, len(rows)))
+for r in rows:
+    print("- %s: terakhir terlihat %s" % (r.get("name",""), r.get("last_seen","")))'
+  exit 0
+fi
+
 api_put() {
   curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused -X POST "$SB_URL/rest/v1/app_data" \
     -H "apikey: $SB_KEY" \
@@ -393,6 +428,11 @@ elif cmd == "izin":
         json.dump([{"key": "museBridge", "value": json.dumps(doc)}], handle)
     with open(path("verify-cid.txt"), "w", encoding="utf-8") as handle:
         handle.write(cid)
+    with open(path("dual.json"), "w", encoding="utf-8") as handle:
+        json.dump([{"room": "museBridge", "msg_id": int(message["id"]), "cid": cid,
+                    "sender": name, "recipient": message.get("to", "semua"),
+                    "kind": message.get("kind", "chat"),
+                    "body": str(message.get("text", ""))[:16000], "payload": message}], handle)
     with open(path("out.txt"), "w", encoding="utf-8") as handle:
         handle.write(f'permintaan izin terkirim [{message["id"]}] -- tunggu keputusan Pak Awan di halaman Permintaan Izin web, cek berkala dengan bridge.sh check')
 elif cmd == "post":
@@ -442,6 +482,11 @@ elif cmd == "post":
         json.dump([{"key": "museBridge", "value": json.dumps(doc)}], handle)
     with open(path("verify-cid.txt"), "w", encoding="utf-8") as handle:
         handle.write(cid)
+    with open(path("dual.json"), "w", encoding="utf-8") as handle:
+        json.dump([{"room": "museBridge", "msg_id": int(message["id"]), "cid": cid,
+                    "sender": name, "recipient": message.get("to", "semua"),
+                    "kind": message.get("kind", "chat"),
+                    "body": str(message.get("text", ""))[:16000], "payload": message}], handle)
     with open(path("out.txt"), "w", encoding="utf-8") as handle:
         handle.write(f'terkirim [{message["id"]}] -> semua')
 PYEOF
@@ -452,6 +497,8 @@ PYEOF
     exit 1
   fi
   if [ -f "$WORK/nowrite" ]; then
+    if [ -f "$WORK/dual.json" ]; then api_dual_insert "$WORK/dual.json"; fi
+    api_presence_upsert >/dev/null 2>&1 || true
     cat "$WORK/out.txt"
     echo
     exit 0
@@ -549,6 +596,8 @@ except Exception:
     st={}
 st["last_heartbeat_at"]=time.time()
 json.dump(st,open(os.environ["STATE"],"w"))' 2>/dev/null || true
+    if [ -f "$WORK/dual.json" ]; then api_dual_insert "$WORK/dual.json"; fi
+    api_presence_upsert >/dev/null 2>&1 || true
     cat "$WORK/out.txt"
     echo
     exit 0
