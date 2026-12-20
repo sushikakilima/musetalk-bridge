@@ -12,6 +12,10 @@
  */
 const CACHE_NAME = "muse-talk-v10";
 const FONT_CACHE = "muse-talk-fonts-v1";
+// Avatar (avatars.js, ±3,6 MB) cache terpisah: TIDAK ikut terhapus saat versi
+// app shell naik, supaya update aplikasi tidak mengunduh ulang GIF avatar.
+// Naikkan versi ini hanya bila isi avatar berubah.
+const AVATAR_CACHE = "muse-talk-avatars-v1";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -36,7 +40,7 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME && key !== FONT_CACHE)
+          .filter((key) => key !== CACHE_NAME && key !== FONT_CACHE && key !== AVATAR_CACHE)
           .map((key) => caches.delete(key))
       )
     ).then(() => self.clients.claim())
@@ -119,7 +123,9 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Aset same-origin (CSS/JS/ikon/manifest): cache-first.
+  // avatars.js masuk AVATAR_CACHE agar selamat dari kenaikan versi app shell.
   if (url.origin === self.location.origin) {
+    const targetCache = url.pathname.endsWith("/avatars.js") ? AVATAR_CACHE : CACHE_NAME;
     event.respondWith(
       caches.match(request, { ignoreSearch: true }).then(
         (cached) =>
@@ -127,7 +133,7 @@ self.addEventListener("fetch", (event) => {
           fetch(request).then((response) => {
             if (response.ok) {
               const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+              caches.open(targetCache).then((cache) => cache.put(request, copy));
             }
             return response;
           })
