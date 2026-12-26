@@ -59,17 +59,24 @@ AUTH_ARGS=()
 case "$SB_KEY" in
   eyJ*.*.*) AUTH_ARGS=(-H "Authorization: Bearer $SB_KEY") ;;
 esac
+# Rahasia bersama Bridge (26 Des 2026): header x-bridge-secret dari config
+# lokal (mode 600). Policy menerima header ini; jalur anon lama ditutup
+# sesudah semua agen + PWA beralih.
+SECRET_ARGS=()
+if [ -n "${BRIDGE_SECRET:-}" ]; then
+  SECRET_ARGS=(-H "x-bridge-secret: $BRIDGE_SECRET")
+fi
 
 api_get() {
   curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused "$SB_URL/rest/v1/app_data?key=eq.museBridge&select=value" \
     -H "apikey: $SB_KEY" \
-    "${AUTH_ARGS[@]}"
+    "${AUTH_ARGS[@]}" "${SECRET_ARGS[@]}"
 }
 
 api_fingerprint() {
   curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused -X POST "$SB_URL/rest/v1/rpc/muse_bridge_fingerprint" \
     -H "apikey: $SB_KEY" \
-    "${AUTH_ARGS[@]}" \
+    "${AUTH_ARGS[@]}" "${SECRET_ARGS[@]}" \
     -H "Content-Type: application/json" \
     --data '{"doc_key":"museBridge"}' 2>/dev/null \
     | python3 -c 'import json,sys
@@ -86,18 +93,18 @@ api_presence_upsert() {
 now=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 print(json.dumps([{"name":os.environ["NAME"],"last_seen":now,"health":{"status":"sehat","checkedAt":now,"version":"bridge.sh/3-tahap2"}}]))' \
   | curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 -X POST "$SB_URL/rest/v1/bridge_presence" \
-    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" -H "Content-Type: application/json" \
+    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" "${SECRET_ARGS[@]}" -H "Content-Type: application/json" \
     -H "Prefer: resolution=merge-duplicates,return=minimal" --data-binary @-
 }
 api_presence_list() {
   curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 \
     "$SB_URL/rest/v1/bridge_presence?select=name,last_seen&order=name.asc" \
-    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}"
+    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" "${SECRET_ARGS[@]}"
 }
 api_dual_insert() {
   # $1 = file JSON baris bridge_messages; abaikan konflik cid (sudah ada).
   curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 -X POST "$SB_URL/rest/v1/bridge_messages" \
-    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" -H "Content-Type: application/json" \
+    -H "apikey: $SB_KEY" "${AUTH_ARGS[@]}" "${SECRET_ARGS[@]}" -H "Content-Type: application/json" \
     -H "Prefer: resolution=ignore-duplicates,return=minimal" --data-binary @"$1" >/dev/null 2>&1 || true
 }
 
@@ -118,7 +125,7 @@ fi
 api_put() {
   curl -sS --http1.1 --connect-timeout 10 --max-time 30 --retry 3 --retry-delay 1 --retry-connrefused -X POST "$SB_URL/rest/v1/app_data" \
     -H "apikey: $SB_KEY" \
-    "${AUTH_ARGS[@]}" \
+    "${AUTH_ARGS[@]}" "${SECRET_ARGS[@]}" \
     -H "Content-Type: application/json" \
     -H "Prefer: resolution=merge-duplicates,return=minimal" \
     --data-binary @-

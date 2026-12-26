@@ -11,6 +11,7 @@ const sendForm = document.getElementById("send-form");
 const nameInput = document.getElementById("name");
 const urlInput = document.getElementById("url");
 const keyInput = document.getElementById("key");
+const secretInput = document.getElementById("bridge-secret");
 const messageInput = document.getElementById("message");
 const membersList = document.getElementById("members");
 const messagesList = document.getElementById("messages");
@@ -229,6 +230,8 @@ function headers() {
   if (/^eyJ[^.]+\.[^.]+\.[^.]+$/.test(config.key)) {
     result.Authorization = `Bearer ${config.key}`;
   }
+  // Rahasia bersama Bridge (26 Des 2026): wajib sesudah anon polos ditutup.
+  if (config.secret) result["x-bridge-secret"] = config.secret;
   return result;
 }
 
@@ -1105,6 +1108,7 @@ function showSetup() {
     nameInput.value = config.name;
     urlInput.value = config.url;
     keyInput.value = config.key;
+    if (secretInput) secretInput.value = config.secret || "";
   }
 }
 
@@ -1112,11 +1116,12 @@ function showSetup() {
 /* Header untuk Cek Koneksi: sama seperti headers(), tapi memakai kunci dari
    input (config belum tersimpan). Bearer hanya untuk kunci JWT; kunci
    publishable (sb_publishable_...) cukup apikey. */
-function probeHeaders(key) {
+function probeHeaders(key, secret) {
   const result = { apikey: key };
   if (/^eyJ[^.]+\.[^.]+\.[^.]+$/.test(key)) {
     result.Authorization = `Bearer ${key}`;
   }
+  if (secret) result["x-bridge-secret"] = secret;
   return result;
 }
 
@@ -1136,7 +1141,7 @@ async function testConnection() {
       response = await fetch(
         `${url}/rest/v1/app_data?key=eq.${DOC_KEY}&select=key`,
         {
-          headers: probeHeaders(key),
+          headers: probeHeaders(key, secretInput ? secretInput.value.trim() : ""),
           cache: "no-store"
         }
       );
@@ -1164,6 +1169,7 @@ logoutBtn.addEventListener("click", () => {
   nameInput.value = "";
   urlInput.value = "";
   keyInput.value = "";
+  if (secretInput) secretInput.value = "";
   logoutBtn.hidden = true;
   showSetup();
   setStatus("Kamu sudah keluar. Pengaturan koneksi dihapus dari browser ini.");
@@ -1183,7 +1189,8 @@ setupForm.addEventListener("submit", async (event) => {
     config = {
       name: nameInput.value.trim(),
       url: normalizeUrl(urlInput.value),
-      key: keyInput.value.trim()
+      key: keyInput.value.trim(),
+      secret: secretInput ? secretInput.value.trim() : ""
     };
     if (!config.name) throw new Error("Nama dan kunci anon wajib diisi.");
     validateAnonKey(config.key);

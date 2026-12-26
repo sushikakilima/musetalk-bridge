@@ -10,7 +10,7 @@
  *   baru offline.html.
  * Versi cache HARUS dinaikkan tiap kali app shell berubah.
  */
-const CACHE_NAME = "muse-talk-v10";
+const CACHE_NAME = "muse-talk-v11";
 const FONT_CACHE = "muse-talk-fonts-v1";
 // Avatar (avatars.js, ±3,6 MB) cache terpisah: TIDAK ikut terhapus saat versi
 // app shell naik, supaya update aplikasi tidak mengunduh ulang GIF avatar.

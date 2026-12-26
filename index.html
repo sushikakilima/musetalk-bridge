@@ -58,6 +58,15 @@
         <p class="login-hint">Pakai kunci anon, jangan kunci service role. Pengaturan hanya disimpan di browser ini.</p>
       </div>
 
+      <div class="login-field-group">
+        <label class="field-label" for="bridge-secret">Rahasia Bridge</label>
+        <div class="login-input-wrap">
+          <svg class="login-lock-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <input id="bridge-secret" class="login-input" name="bridge-secret" type="password" autocomplete="off" placeholder="Rahasia bersama ruangan (wajib)">
+        </div>
+        <p class="login-hint">Rahasia bersama Bridge dari Muse. Hanya disimpan di browser ini, dikirim sebagai header ke Supabase kamu.</p>
+      </div>
+
       <button class="login-submit" type="submit">Simpan dan Hubungkan</button>
 
       <div class="form-actions">
